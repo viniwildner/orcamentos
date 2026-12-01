@@ -228,8 +228,14 @@ WD.CONFIG_PADRAO = {
     avista: { ativo: true, desconto: 5 },
     parcelado: { ativo: true, entradaPct: 30, parcelas: 5 },
     cartao: { ativo: true, parcelas: 10 }
-  }
+  },
+  /* Taxas do Asaas no cartão, repassadas ao cliente (sem antecipação). Pix e boleto: você absorve. */
+  taxasCartao: { fixo: 0.49, faixas: [{ ate: 1, pct: 2.99 }, { ate: 6, pct: 3.49 }, { ate: 12, pct: 3.99 }] },
+  taxasAsaas: { pix: 1.99, boleto: 1.99 }
 };
+
+/* Pagamento online pelo Asaas na própria proposta (entrada, saldo, Pix, boleto e cartão) */
+WD.PAGAMENTO_ONLINE = true;
 
 /* Modelo "Website": cria um orçamento novo já preenchido. */
 WD.novoOrcamentoWebsite = function (cfg) {

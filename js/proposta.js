@@ -19,18 +19,28 @@
   const acoes = `<button class="btn-icone btn-pdf so-tela" type="button" id="pdf" title="Baixar PDF" aria-label="Baixar PDF"><svg class="i" style="width:20px;height:20px"><use href="#i-download"/></svg></button>`;
   app.innerHTML = WD.renderProposta(o, cfg, { acoes });
 
+  /* Depois de um pagamento, busca a proposta de novo (status e financeiro mudam no servidor) */
+  const recarregar = async () => {
+    try { const n = await WD.store.publico(id); if (n && n.orcamento) { delete n.orcamento.interno; delete n.orcamento.historico; Object.keys(o).forEach(k => delete o[k]); Object.assign(o, n.orcamento); } } catch (e) { console.warn(e); }
+    app.innerHTML = WD.renderProposta(o, cfg, { acoes }); ligar();
+    const fim = document.getElementById('aceite'); if (fim) fim.scrollIntoView();
+  };
+  const pagar = origem => WD.abrirPagamento(Object.assign(o, { id }), cfg, origem, recarregar);
+
   const ligar = () => {
     const bPdf = document.getElementById('pdf');
     [bPdf, ...document.querySelectorAll('[data-pdf]')].filter(Boolean).forEach(b => b.addEventListener('click', () => WD.menuPDF(b, modo => WD.imprimir(window, modo))));
     WD.ligarProposta(app, o, cfg, escolha => {
-      WD.store.registrarEscolha(id, escolha).catch(e => console.warn(e));
+      const gravado = WD.store.registrarEscolha(id, escolha).catch(e => console.warn(e));
       if (escolha.pedidoEm) {
         o.escolha = Object.assign({}, o.escolha, escolha);
         app.innerHTML = WD.renderProposta(o, cfg, { acoes });
         ligar();
         const fim = document.getElementById('aceite'); if (fim) fim.scrollIntoView();
+        if (WD.PAGAMENTO_ONLINE) gravado.then(() => pagar(document.querySelector('[data-pagar]')));
       }
     });
+    document.querySelectorAll('[data-pagar]').forEach(b => b.addEventListener('click', () => pagar(b)));
   };
   ligar();
   WD.store.marcarVisto(id).catch(() => {});

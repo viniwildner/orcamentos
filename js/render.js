@@ -49,8 +49,30 @@ window.WD = window.WD || {};
     return { total, linhas, mensal, forma, formas, desc, avista, entrada, nParc, parcela, nCartao, cartao, final, marcados };
   };
 
+  /* ---------- Pagamento online (mesmas regras da função "asaas" no servidor) ---------- */
+  const r2 = n => Math.round(n * 100) / 100;
+  const teto2 = n => Math.ceil(n * 100 - 1e-6) / 100;
+  WD.regrasPagamento = function (o) {
+    const c = WD.calcular(o, o.escolha);
+    const p = o.pagamento || {};
+    const total = r2(c.total);
+    const desc = p.avista && p.avista.ativo !== false ? Number(p.avista.desconto || 0) : 0;
+    const entradaPct = Math.max(0, Math.min(100, Number(p.parcelado && p.parcelado.entradaPct != null ? p.parcelado.entradaPct : 30)));
+    const nMax = Math.max(1, Math.min(12, Number((p.cartao && p.cartao.parcelas) || 10)));
+    const entrada = r2(total * entradaPct / 100);
+    return { total, desc, entradaPct, entrada, temEntrada: entrada > 0 && entrada < total, nMax, pix: r2(total * (1 - desc / 100)), mensal: c.mensal };
+  };
+  WD.valorCartao = function (cfg, base, n) {
+    const t = (cfg && cfg.taxasCartao) || WD.CONFIG_PADRAO.taxasCartao;
+    const fx = (t.faixas || []).slice().sort((a, b) => a.ate - b.ate);
+    const f = fx.find(x => n <= x.ate) || fx[fx.length - 1] || { pct: 0 };
+    return teto2((base + Number(t.fixo || 0)) / (1 - Number(f.pct || 0) / 100));
+  };
+  WD.NOMES_FIN = { aguardando: 'Aguardando pagamento', entrada: 'Entrada paga', pronto: 'Pronto, aguardando saldo', quitado: 'Quitado' };
+  WD.NOMES_FORMA = { pix: 'Pix', boleto: 'Boleto', cartao: 'Cartão', manual: 'Manual' };
+
   /* ---------- Andamento: histórico de status, comissão e prazo ---------- */
-  WD.NOMES_STATUS = { criado: 'Criado', rascunho: 'Rascunho', enviado: 'Enviado', visualizado: 'Visualizado', aprovado: 'Aprovado', recusado: 'Recusado' };
+  WD.NOMES_STATUS = { criado: 'Criado', rascunho: 'Rascunho', enviado: 'Enviado', visualizado: 'Visualizado', aprovado: 'Aprovado', recusado: 'Recusado', entrada: 'Entrada paga', pronto: 'Pronto, aguardando saldo', quitado: 'Quitado' };
   /* Acrescenta um evento ao histórico do orçamento (não repete o mesmo status seguido) */
   WD.registrar = function (o, status, por) {
     o.historico = Array.isArray(o.historico) ? o.historico : WD.historico(o);
@@ -113,6 +135,7 @@ window.WD = window.WD || {};
       historico: h, dataStatus: WD.dataStatus(o, h), entrega: crono && crono.entrega, inicio: crono && crono.inicio,
       excluidoEm: o.excluidoEm || null, pedidoEm: (o.escolha && o.escolha.pedidoEm) || null,
       importado: !!imp, pdf: (imp && imp.pdf) || '', data: o.data || '',
+      fin: o.financeiro || null, clienteId: o.clienteId || null,
       atualizado_em: o.atualizadoEm || o.data
     };
   };
@@ -127,16 +150,22 @@ window.WD = window.WD || {};
      Atalhos: {desconto} {entrada} {parcelas} {cartao} */
   WD.textosPagamento = function (forma, p, c) {
     const x = (p && p[forma]) || {};
-    const pad = {
+    const pad = WD.PAGAMENTO_ONLINE ? {
+      avista: ['Tudo no Pix', 'Pagamento único, com {desconto}% de desconto'],
+      parcelado: ['Entrada + saldo', '{entrada}% para começar e o saldo em até {cartao}x no cartão, no Pix ou no boleto'],
+      cartao: ['Tudo no cartão', 'Em até {cartao}x, com as taxas do cartão']
+    }[forma] : {
       avista: ['À vista no Pix', 'Pagamento único na assinatura'],
       parcelado: c.entrada > 0 ? ['Entrada + {parcelas} parcelas', '{entrada}% na assinatura e o restante em {parcelas}x sem juros'] : ['{parcelas} parcelas', 'Em {parcelas}x sem juros'],
       cartao: ['Cartão de crédito', 'Em até {cartao}x, com as taxas da operadora']
     }[forma];
     const sub = t => String(t).replace(/\{desconto\}/g, c.desc).replace(/\{entrada\}/g, p.parcelado ? p.parcelado.entradaPct : 0).replace(/\{parcelas\}/g, c.nParc).replace(/\{cartao\}/g, c.nCartao);
+    if (WD.PAGAMENTO_ONLINE) return [sub(pad[0]), sub(pad[1])];
     return [sub(x.titulo || pad[0]), sub(x.descricao || pad[1])];
   };
 
   WD.textoForma = function (c) {
+    if (WD.PAGAMENTO_ONLINE) return c.forma === 'avista' ? `tudo no Pix, com ${c.desc}% off` : c.forma === 'cartao' ? `em até ${c.nCartao}x no cartão` : 'entrada + saldo';
     if (c.forma === 'avista') return `à vista no Pix, com ${c.desc}% off`;
     if (c.forma === 'cartao') return `em até ${c.nCartao}x no cartão`;
     return c.entrada > 0 ? `entrada + ${c.nParc} parcelas` : `em ${c.nParc} parcelas`;
@@ -291,7 +320,7 @@ window.WD = window.WD || {};
         <div>
           <div class="preco"><div class="preco__l" data-total-l>Total do projeto</div><div class="preco__v"><small>R$</small><span data-total-n>${brl(c.final)}</span></div><div class="linhas" data-linhas></div></div>
           <div class="pagto" role="radiogroup" aria-label="Forma de pagamento">
-            ${c.formas.map(k => { const [t, d] = WD.textosPagamento(k, p, c).map(esc); return opcao(k, t, d, k === 'avista' ? 'R$ ' + brl(c.avista) : '', k === 'avista' && c.desc ? c.desc + '% off' : ''); }).join('')}
+            ${c.formas.map(k => { const [t, d] = WD.textosPagamento(k, p, c).map(esc); return opcao(k, t, d, k === 'avista' ? 'R$ ' + brl(c.avista) : '', k === 'avista' && c.desc ? (WD.PAGAMENTO_ONLINE ? 'Melhor opção' : c.desc + '% off') : ''); }).join('')}
           </div>
         </div>
         ${(o.opcionais || []).length ? `<div class="extras">
@@ -330,16 +359,28 @@ window.WD = window.WD || {};
     const wa = String(E.whatsapp || '').replace(/\D/g, '');
     const waDuvida = `https://wa.me/${wa}?text=${encodeURIComponent(`Olá! Tenho uma dúvida sobre a proposta ${o.numero || ''}.`)}`;
     const quando = d => d ? ` em ${fmtData(String(d).slice(0, 10))}` : '';
+    const ON = !!WD.PAGAMENTO_ONLINE, fin = o.financeiro || {};
+    const pagou = aprovado && Number(fin.pago) > 0, quitado = pagou && fin.situacao === 'quitado';
+    const falta = Math.max(0, Number(fin.total || 0) - Number(fin.pago || 0));
+    const aPagar = ON && ((pedido) || (pagou && !quitado));
+    const tituloAc = quitado ? 'Projeto <em>quitado</em>' : pagou ? 'Projeto <em>confirmado</em>' : aprovado ? 'Proposta <em>aprovada</em>' : pedido ? (ON ? 'Falta só o <em>pagamento</em>' : 'Recebemos o seu <em>pedido</em>') : 'Vamos <em>começar?</em>';
+    const estadoAc = quitado ? 'Tudo pago. Obrigado pela confiança!'
+      : pagou ? (fin.situacao === 'pronto' ? `Seu projeto está pronto! Assim que o saldo de R$ ${brl(falta)} for pago, enviamos os arquivos finais.` : `Entrada paga, o prazo já está contando. Falta R$ ${brl(falta)} de saldo${fin.saldoQuando === 'entrega' ? ', que você pode pagar perto da entrega' : ''}.`)
+      : aprovado ? `Aprovada${quando(ES.aprovadoEm)}. Agora seguimos com o contrato e a entrada.`
+      : pedido ? (ON ? `Você aprovou${quando(ES.pedidoEm)}. Pague a entrada ou o valor total para confirmar o projeto e começar o prazo.` : `Você pediu a aprovação${quando(ES.pedidoEm)}. A gente confirma pelo WhatsApp e envia o contrato.`) : '';
+    const ctaPagar = pedido ? 'Ir para o pagamento' : 'Pagar o saldo';
     add('aceite', 'Próximos passos', `
     <section class="folha" id="aceite">
       <div class="aceite">
         <div>
           <p class="rotulo">Próximos passos</p>
-          <h2 class="titulo">${aprovado ? 'Proposta <em>aprovada</em>' : pedido ? 'Recebemos o seu <em>pedido</em>' : 'Vamos <em>começar?</em>'}</h2>
-          ${aprovado ? `<p class="estado-ap">${ic('check')}<span>Aprovada${quando(ES.aprovadoEm)}. Agora seguimos com o contrato e a entrada.</span></p>` : pedido ? `<p class="estado-ap">${ic('check')}<span>Você pediu a aprovação${quando(ES.pedidoEm)}. A gente confirma pelo WhatsApp e envia o contrato.</span></p>` : ''}
-          <ol class="passos">
+          <h2 class="titulo">${tituloAc}</h2>
+          ${estadoAc ? `<p class="estado-ap">${ic('check')}<span>${estadoAc}</span></p>` : ''}
+          <ol class="passos">${ON ? `
+            <li><span><b>Aprove a proposta</b>Confira o resumo das suas escolhas e confirme. Depois disso, elas ficam travadas.</span></li>
+            <li><span><b>Pague a entrada</b>No Pix, no cartão ou no boleto, aqui mesmo. O projeto começa assim que o pagamento é confirmado.</span></li>` : `
             <li><span><b>Aprove a proposta</b>Confira o resumo das suas escolhas e confirme. A aprovação segue pelo WhatsApp.</span></li>
-            <li><span><b>Assinatura e entrada</b>Enviamos o contrato digital e o Pix da entrada.</span></li>
+            <li><span><b>Assinatura e entrada</b>Enviamos o contrato digital e o Pix da entrada.</span></li>`}
             <li><span><b>Reunião de imersão</b>Em até 3 dias úteis marcamos a primeira conversa.</span></li>
           </ol>
           <div class="contato">
@@ -351,7 +392,7 @@ window.WD = window.WD || {};
         <div class="assin">
           <div class="aceite-total so-tela"><span>Sua escolha</span><b class="num" data-total-aceite>R$ ${brl(c.final, false)}</b><small data-forma-aceite>${esc(WD.textoForma(c))}</small></div>
           <div class="ctas so-tela">
-            ${aprovado || pedido ? `<a class="btn btn--p" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${ic('whats')}Falar no WhatsApp</a>` : `<button class="btn btn--p" type="button" data-aprovar>Aprovar proposta</button>
+            ${aPagar ? `<button class="btn btn--p" type="button" data-pagar>${ctaPagar}</button><a class="btn btn--s" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${ic('whats')}Falar no WhatsApp</a>` : aprovado || pedido ? `<a class="btn btn--p" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${ic('whats')}Falar no WhatsApp</a>` : `<button class="btn btn--p" type="button" data-aprovar>Aprovar proposta</button>
             <a class="btn btn--s" href="${esc(waDuvida)}" target="_blank" rel="noopener">Tirar uma dúvida</a>`}
             ${opts.acoes ? `<button class="btn btn--s so-celular" type="button" data-pdf>Baixar PDF</button>` : ''}
           </div>
@@ -367,13 +408,13 @@ window.WD = window.WD || {};
   <div class="topo__meta">Proposta <b class="num">${esc(num)}</b></div>
   ${opts.acoes || ''}
   ${opts.semTema ? '' : WD.botaoTema('btn-icone so-tela')}
-  ${aprovado || pedido ? `<a class="btn btn--p so-tela" href="#aceite"><span>${aprovado ? 'Aprovada' : 'Pedido enviado'}</span></a>` : `<button class="btn btn--p so-tela" type="button" data-aprovar><span>Aprovar<span class="so-largo"> proposta</span></span></button>`}
+  ${ON && pedido ? `<button class="btn btn--p so-tela" type="button" data-pagar><span>Pagar</span></button>` : aprovado || pedido ? `<a class="btn btn--p so-tela" href="#aceite"><span>${quitado ? 'Quitado' : pagou ? 'Confirmado' : aprovado ? 'Aprovada' : 'Pedido enviado'}</span></a>` : `<button class="btn btn--p so-tela" type="button" data-aprovar><span>Aprovar<span class="so-largo"> proposta</span></span></button>`}
 </div></header>
 <div class="casca">
   <nav class="indice" aria-label="Seções da proposta"><ol>${indice.map(([id, n]) => `<li><a href="#${id}">${n}</a></li>`).join('')}</ol></nav>
   <main>${secoes.join('\n')}</main>
 </div>
-<div class="barra-ap so-tela" aria-hidden="true"><div><small data-barra-forma></small><b class="num" data-barra-total></b></div>${aprovado || pedido ? `<a class="btn btn--p" href="#aceite" tabindex="-1">Próximos passos</a>` : `<button class="btn btn--p" type="button" data-aprovar tabindex="-1">Aprovar proposta</button>`}</div>`;
+<div class="barra-ap so-tela" aria-hidden="true"><div><small data-barra-forma></small><b class="num" data-barra-total></b></div>${ON && pedido ? `<button class="btn btn--p" type="button" data-pagar tabindex="-1">Ir para o pagamento</button>` : aprovado || pedido ? `<a class="btn btn--p" href="#aceite" tabindex="-1">Próximos passos</a>` : `<button class="btn btn--p" type="button" data-aprovar tabindex="-1">Aprovar proposta</button>`}</div>`;
   };
 
   /* ---------- PDF: colorido (como na tela) ou preto e branco (fundo branco) ---------- */
@@ -431,8 +472,8 @@ window.WD = window.WD || {};
       estado.pagamento = c.forma;
       $$('.opcao[data-pag]').forEach(el => { const on = el.dataset.pag === c.forma; el.classList.toggle('on', on); el.querySelector('input').checked = on; });
       $$('.extra').forEach(el => { const on = !!estado.opcionais[el.dataset.extra]; el.classList.toggle('on', on); el.querySelector('input').checked = on; });
-      const vp = $('[data-v="parcelado"]'); if (vp) vp.textContent = c.entrada > 0 ? `R$ ${brl(c.entrada)} + ${c.nParc}x R$ ${brl(c.parcela)}` : `${c.nParc}x R$ ${brl(c.parcela)}`;
-      const vc = $('[data-v="cartao"]'); if (vc) vc.textContent = `${c.nCartao}x R$ ${brl(c.cartao)}`;
+      const vp = $('[data-v="parcelado"]'); if (vp) vp.textContent = WD.PAGAMENTO_ONLINE ? `R$ ${brl(c.entrada)} + R$ ${brl(c.total - c.entrada)}` : c.entrada > 0 ? `R$ ${brl(c.entrada)} + ${c.nParc}x R$ ${brl(c.parcela)}` : `${c.nParc}x R$ ${brl(c.parcela)}`;
+      const vc = $('[data-v="cartao"]'); if (vc) vc.textContent = WD.PAGAMENTO_ONLINE ? `até ${c.nCartao}x` : `${c.nCartao}x R$ ${brl(c.cartao)}`;
       const va = $('[data-v="avista"]'); if (va) va.textContent = `R$ ${brl(c.avista)}`;
       $('[data-total-n]').textContent = brl(c.final);
       const tf = $('[data-total-ficha]'); if (tf) tf.textContent = 'R$ ' + brl(c.final, false);
@@ -443,8 +484,8 @@ window.WD = window.WD || {};
       const fa = $('[data-forma-aceite]'); if (fa) fa.textContent = WD.textoForma(c);
       let h = c.linhas.map(([n, v]) => `<div class="linha"><span>${esc(n)}</span><b>R$ ${brl(v)}</b></div>`).join('');
       if (c.forma === 'avista' && c.desc) h += `<div class="linha"><span>Desconto à vista (${c.desc}%)</span><b>− R$ ${brl(c.total - c.avista)}</b></div>`;
-      const rot = c.forma === 'avista' ? 'Total à vista' : c.forma === 'cartao' ? `${c.nCartao}x no cartão` : c.entrada > 0 ? `Entrada de R$ ${brl(c.entrada)} + ${c.nParc}x` : `${c.nParc}x`;
-      const val = c.forma === 'avista' ? c.avista : c.forma === 'cartao' ? c.cartao : c.parcela;
+      const rot = WD.PAGAMENTO_ONLINE ? (c.forma === 'avista' ? 'Total no Pix' : c.forma === 'cartao' ? `Em até ${c.nCartao}x no cartão, mais as taxas` : 'Entrada para começar') : c.forma === 'avista' ? 'Total à vista' : c.forma === 'cartao' ? `${c.nCartao}x no cartão` : c.entrada > 0 ? `Entrada de R$ ${brl(c.entrada)} + ${c.nParc}x` : `${c.nParc}x`;
+      const val = WD.PAGAMENTO_ONLINE ? (c.forma === 'avista' ? c.avista : c.forma === 'cartao' ? c.total : c.entrada) : c.forma === 'avista' ? c.avista : c.forma === 'cartao' ? c.cartao : c.parcela;
       h += `<div class="linha linha--total"><span>${rot}</span><b>R$ ${brl(val)}</b></div>`;
       $('[data-linhas]').innerHTML = h;
       const m = $('[data-mensal]'); if (m) m.textContent = c.mensal ? `R$ ${brl(c.mensal)}/mês` : 'Nenhuma';
@@ -461,19 +502,22 @@ window.WD = window.WD || {};
       const msg = `Olá! Quero aprovar a proposta ${o.numero || ''} (${o.cliente.empresa || WD.nomeTipo(o.tipo)}). Forma de pagamento: ${WD.textoForma(c)}. Total: R$ ${brl(c.final)}.` + (unicos.length ? ` Opcionais: ${unicos.join(', ')}.` : '') + (c.mensal ? ` Mensalidade: R$ ${brl(c.mensal)}.` : '');
       const val = c.forma === 'avista' ? c.avista : c.forma === 'cartao' ? c.cartao : c.parcela;
       const rot = c.forma === 'avista' ? 'À vista no Pix' : c.forma === 'cartao' ? `${c.nCartao}x no cartão` : c.entrada > 0 ? `Entrada de R$ ${brl(c.entrada)} + ${c.nParc}x de` : `${c.nParc}x de`;
+      const ON = !!WD.PAGAMENTO_ONLINE, R = WD.regrasPagamento(Object.assign({}, o, { escolha: { opcionais: estado.opcionais } }));
       const d = document.createElement('dialog'); d.className = 'conf-ap';
       d.setAttribute('aria-labelledby', 'conf-ap-t');
       d.innerHTML = `<div class="conf-ap__in">
         <p class="rotulo">Proposta ${esc(o.numero || '')}</p>
         <h2 id="conf-ap-t">Confira antes de aprovar</h2>
         <div class="conf-ap__linhas">${c.linhas.map(([n, v]) => `<div class="linha"><span>${esc(n)}</span><b class="num">R$ ${brl(v)}</b></div>`).join('')}
-          ${c.forma === 'avista' && c.desc ? `<div class="linha"><span>Desconto à vista (${c.desc}%)</span><b class="num">− R$ ${brl(c.total - c.avista)}</b></div>` : ''}
+          ${!ON && c.forma === 'avista' && c.desc ? `<div class="linha"><span>Desconto à vista (${c.desc}%)</span><b class="num">− R$ ${brl(c.total - c.avista)}</b></div>` : ''}
           ${c.mensal ? `<div class="linha"><span>Mensalidade</span><b class="num">R$ ${brl(c.mensal)}/mês</b></div>` : ''}
-          <div class="linha linha--total"><span>${c.forma === 'avista' ? 'Total à vista no Pix' : 'Total'}</span><b class="num">R$ ${brl(c.final)}</b></div>
-          ${c.forma === 'avista' ? '' : `<div class="linha linha--forma"><span>${esc(rot)}</span><b class="num">R$ ${brl(val)}</b></div>`}</div>
-        <p class="conf-ap__nota">Ao confirmar, abrimos o WhatsApp com este resumo para você enviar. A gente responde com o contrato e o Pix da entrada.</p>
+          ${ON ? `<div class="linha linha--total"><span>Total</span><b class="num">R$ ${brl(c.total)}</b></div>
+          ${R.temEntrada ? `<div class="linha linha--forma"><span>Entrada para começar (${R.entradaPct}%)</span><b class="num">R$ ${brl(R.entrada)}</b></div>` : ''}
+          ${R.desc ? `<div class="linha linha--forma"><span>Ou tudo no Pix, com ${R.desc}% off</span><b class="num">R$ ${brl(R.pix)}</b></div>` : ''}</div>` : `<div class="linha linha--total"><span>${c.forma === 'avista' ? 'Total à vista no Pix' : 'Total'}</span><b class="num">R$ ${brl(c.final)}</b></div>
+          ${c.forma === 'avista' ? '' : `<div class="linha linha--forma"><span>${esc(rot)}</span><b class="num">R$ ${brl(val)}</b></div>`}</div>`}
+        <p class="conf-ap__nota">${ON ? 'Ao aprovar, estas escolhas ficam travadas e você segue para o pagamento. Lá você escolhe se paga só a entrada ou tudo de uma vez.' : 'Ao confirmar, abrimos o WhatsApp com este resumo para você enviar. A gente responde com o contrato e o Pix da entrada.'}</p>
         <div class="conf-ap__acoes"><button type="button" class="btn btn--s" data-mudar>Mudar escolhas</button>
-          <a class="btn btn--p" data-confirmar href="https://wa.me/${esc(String(cfg.empresa.whatsapp || '').replace(/\D/g, ''))}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('whats')}Confirmar e abrir WhatsApp</a></div>
+          ${ON ? `<button type="button" class="btn btn--p" data-confirmar>Aprovar e ir para o pagamento</button>` : `<a class="btn btn--p" data-confirmar href="https://wa.me/${esc(String(cfg.empresa.whatsapp || '').replace(/\D/g, ''))}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">${ic('whats')}Confirmar e abrir WhatsApp</a>`}</div>
       </div>`;
       document.body.appendChild(d);
       const fechar = () => { d.close(); };
@@ -486,8 +530,7 @@ window.WD = window.WD || {};
       });
       d.showModal();
     }
-    $$('[data-aprovar]').forEach(b => b.addEventListener('click', () => confirmarAprovacao(b)));
-    const vm = $('[data-ver-mais]');
+    $$('[data-aprovar]').forEach(b => b.addEventListener('click', () => confirmarAprovacao(b)));    const vm = $('[data-ver-mais]');
     if (vm) vm.addEventListener('click', () => { const ex = vm.closest('.extras'); ex.classList.add('aberto'); vm.setAttribute('aria-expanded', 'true'); const prim = ex.querySelector('.extra--mais input'); vm.hidden = true; if (prim) prim.focus(); });
 
     root.addEventListener('change', e => {

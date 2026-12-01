@@ -10,8 +10,14 @@ window.WD = window.WD || {};
   /* ---------- Modo local (IndexedDB) ---------- */
   function abrirDB() {
     return new Promise((ok, erro) => {
-      const r = indexedDB.open('wildner_propostas', 1);
-      r.onupgradeneeded = () => { const db = r.result; db.createObjectStore('orcamentos', { keyPath: 'id' }); db.createObjectStore('config', { keyPath: 'id' }); };
+      const r = indexedDB.open('wildner_propostas', 2);
+      r.onupgradeneeded = () => {
+        const db = r.result, tem = n => db.objectStoreNames.contains(n);
+        if (!tem('orcamentos')) db.createObjectStore('orcamentos', { keyPath: 'id' });
+        if (!tem('config')) db.createObjectStore('config', { keyPath: 'id' });
+        if (!tem('clientes')) db.createObjectStore('clientes', { keyPath: 'id' });
+        if (!tem('pagamentos')) db.createObjectStore('pagamentos', { keyPath: 'id' });
+      };
       r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error);
     });
   }
@@ -46,7 +52,70 @@ window.WD = window.WD || {};
       if (o.status === 'enviado') { o.status = 'visualizado'; WD.registrar(o, 'visualizado', 'cliente'); }
       await this.salvar(o);
     },
-    async marcarVisto(id) { const o = await this.obter(id); if (o && o.status === 'enviado') { o.status = 'visualizado'; o.vistoEm = new Date().toISOString(); WD.registrar(o, 'visualizado', 'cliente'); await this.salvar(o); } }
+    async marcarVisto(id) { const o = await this.obter(id); if (o && o.status === 'enviado') { o.status = 'visualizado'; o.vistoEm = new Date().toISOString(); WD.registrar(o, 'visualizado', 'cliente'); await this.salvar(o); } },
+
+    /* Clientes e pagamentos (modo local: só neste navegador) */
+    async listarClientes() { return ((await tx('clientes', 'readonly', s => s.getAll())) || []).sort((a, b) => String(a.nome).localeCompare(b.nome, 'pt-BR')); },
+    async salvarCliente(c) { c = clone(c); if (!c.id) { c.id = uuid(); c.criado_em = new Date().toISOString(); } c.atualizado_em = new Date().toISOString(); await tx('clientes', 'readwrite', s => s.put(c)); return c; },
+    async excluirCliente(id) { await tx('clientes', 'readwrite', s => s.delete(id)); },
+    async listarPagamentos(orcId) { const all = (await tx('pagamentos', 'readonly', s => s.getAll())) || []; return all.filter(p => !orcId || p.orcamento_id === orcId).sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em))); },
+    async salvarPagamento(p) { p = clone(p); if (!p.id) { p.id = uuid(); p.criado_em = new Date().toISOString(); } await tx('pagamentos', 'readwrite', s => s.put(p)); return p; },
+    async excluirPagamento(id) { await tx('pagamentos', 'readwrite', s => s.delete(id)); },
+    /* Simula a função "asaas" do servidor, para testar sem internet */
+    async cobrar(id, b) {
+      const o = await this.obter(id); if (!o) throw new Error('Proposta não encontrada');
+      const cfg = await WD.carregarConfig();
+      const pags = await this.listarPagamentos(id);
+      const R = WD.regrasPagamento(o), pago = pags.filter(p => p.status === 'pago').reduce((t, p) => t + Number(p.valor_base), 0);
+      const restante = Math.max(0, Math.round((R.total - pago) * 100) / 100);
+      if (b.parte !== 'saldo' && pago > 0) throw new Error('A entrada já foi paga. Falta só o saldo.');
+      const valorBase = b.parte === 'entrada' ? R.entrada : b.parte === 'total' ? R.total : restante;
+      let parcelas = 1, valor = valorBase;
+      if (b.forma === 'pix' && b.parte === 'total' && R.desc) valor = R.pix;
+      if (b.forma === 'cartao') { parcelas = b.parte === 'entrada' ? 1 : Math.max(1, Math.min(R.nMax, Number(b.parcelas) || 1)); valor = WD.valorCartao(cfg, valorBase, parcelas); }
+      for (const p of pags.filter(p => p.status === 'pendente')) { p.status = 'cancelado'; await this.salvarPagamento(p); }
+      const docu = String((b.cliente || {}).documento || '').replace(/\D/g, '');
+      let cli = (await this.listarClientes()).find(c => c.documento === docu);
+      cli = await this.salvarCliente(Object.assign(cli || {}, { nome: b.cliente.nome, documento: docu, email: b.cliente.email, whatsapp: b.cliente.whatsapp }));
+      const venc = new Date(Date.now() + (b.forma === 'boleto' ? 3 : 1) * 864e5).toISOString().slice(0, 10);
+      const pg = await this.salvarPagamento({ orcamento_id: id, cliente_id: cli.id, parte: b.parte, forma: b.forma, parcelas, valor, valor_base: valorBase, status: 'pendente', vencimento: venc, link: b.forma === 'pix' ? '' : '#simulacao' });
+      o.clienteId = cli.id;
+      o.financeiro = Object.assign({}, o.financeiro, { total: R.total, saldoQuando: b.parte === 'entrada' ? (b.saldoQuando === 'entrega' ? 'entrega' : 'logo') : (o.financeiro || {}).saldoQuando || null });
+      await this.salvar(o);
+      return { pagamentoId: pg.id, parte: pg.parte, forma: pg.forma, parcelas, valor, vencimento: venc, link: pg.link, copiaCola: b.forma === 'pix' ? '00020126SIMULACAO-PIX-MODO-LOCAL' : undefined, linhaDigitavel: b.forma === 'boleto' ? '00190.00009 01234.567890 12345.678901 1 99990000000000' : undefined, simulado: true };
+    },
+    async situacaoPagamento(id) {
+      const o = await this.obter(id); const pags = await this.listarPagamentos(id);
+      const R = WD.regrasPagamento(o), pagos = pags.filter(p => p.status === 'pago');
+      const pago = pagos.reduce((t, p) => t + Number(p.valor_base), 0), pend = pags.find(p => p.status === 'pendente');
+      return { total: R.total, pago, restante: Math.max(0, R.total - pago), situacao: (o.financeiro || {}).situacao || 'aguardando', saldoQuando: (o.financeiro || {}).saldoQuando || null,
+        pagamentos: pagos.map(p => ({ parte: p.parte, forma: p.forma, parcelas: p.parcelas, valor: p.valor, pagoEm: p.pago_em })),
+        pendente: pend ? { pagamentoId: pend.id, parte: pend.parte, forma: pend.forma, parcelas: pend.parcelas, valor: pend.valor, vencimento: pend.vencimento, link: pend.link, copiaCola: pend.forma === 'pix' ? '00020126SIMULACAO-PIX-MODO-LOCAL' : undefined, simulado: true } : null };
+    },
+    async simularPago(pagId) {
+      const all = await this.listarPagamentos(); const p = all.find(x => x.id === pagId); if (!p || p.status !== 'pendente') return;
+      p.status = 'pago'; p.pago_em = new Date().toISOString(); await this.salvarPagamento(p);
+      const o = await this.obter(p.orcamento_id);
+      WD.recalcularFinanceiro(o, await this.listarPagamentos(p.orcamento_id), 'cliente');
+      await this.salvar(o);
+    }
+  };
+
+  /* Recalcula o financeiro do orçamento a partir dos pagamentos (igual ao servidor) */
+  WD.recalcularFinanceiro = function (o, pags, por) {
+    const R = WD.regrasPagamento(o);
+    const pago = Math.round(pags.filter(p => p.status === 'pago').reduce((t, p) => t + Number(p.valor_base || 0), 0) * 100) / 100;
+    const restante = Math.max(0, Math.round((R.total - pago) * 100) / 100);
+    const antes = (o.financeiro || {}).situacao;
+    const sit = pago <= 0 ? 'aguardando' : restante <= 0.01 ? 'quitado' : antes === 'pronto' ? 'pronto' : 'entrada';
+    o.financeiro = Object.assign({}, o.financeiro, { total: R.total, pago, situacao: sit, atualizadoEm: new Date().toISOString() });
+    if (pago > 0 && o.status !== 'aprovado') {
+      o.status = 'aprovado';
+      o.escolha = Object.assign({}, o.escolha, { aprovadoEm: new Date().toISOString() });
+      WD.registrar(o, 'aprovado', por || 'voce');
+    }
+    if (sit !== antes && (sit === 'entrada' || sit === 'quitado')) WD.registrar(o, sit, por || 'voce');
+    return o.financeiro;
   };
 
   /* ---------- Supabase ---------- */
@@ -72,8 +141,27 @@ window.WD = window.WD || {};
       async salvarConfig(cfg) { ok(await sb.from('configuracoes').upsert({ id: 1, dados: cfg, atualizado_em: new Date().toISOString() })); },
       async publico(id) { const r = ok(await sb.rpc('get_proposta', { p_id: id })); return r && r.orcamento ? r : null; },
       async registrarEscolha(id, escolha) { ok(await sb.rpc('registrar_escolha', { p_id: id, p_escolha: escolha })); },
-      async marcarVisto(id) { ok(await sb.rpc('marcar_visto', { p_id: id })); }
+      async marcarVisto(id) { ok(await sb.rpc('marcar_visto', { p_id: id })); },
+
+      async listarClientes() { return ok(await sb.from('clientes').select('*').order('nome')); },
+      async salvarCliente(c) { c = clone(c); c.atualizado_em = new Date().toISOString(); return ok(await sb.from('clientes').upsert(c).select().single()); },
+      async excluirCliente(id) { ok(await sb.from('clientes').delete().eq('id', id)); },
+      async listarPagamentos(orcId) { let q = sb.from('pagamentos').select('*').order('criado_em'); if (orcId) q = q.eq('orcamento_id', orcId); return ok(await q); },
+      async salvarPagamento(p) { return ok(await sb.from('pagamentos').upsert(clone(p)).select().single()); },
+      async excluirPagamento(id) { ok(await sb.from('pagamentos').delete().eq('id', id)); },
+      async cobrar(id, b) { return funcao(Object.assign({}, b, { acao: 'criar', id })); },
+      async situacaoPagamento(id) { return funcao({ acao: 'situacao', id }); }
     };
+    /* Função "asaas" no servidor (Edge Function): devolve a mensagem de erro em português */
+    async function funcao(corpo) {
+      const r = await sb.functions.invoke('asaas', { body: corpo });
+      if (r.error) {
+        let msg = 'Não foi possível falar com o sistema de pagamento. Tente de novo em instantes.';
+        try { const j = await r.error.context.json(); if (j && j.erro) msg = j.erro; } catch (e) { /* sem corpo */ }
+        throw new Error(msg);
+      }
+      return r.data;
+    }
   }
 
   WD.temSupabase = () => !!(WD.SUPABASE_URL && WD.SUPABASE_ANON_KEY && window.supabase);
