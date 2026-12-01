@@ -247,7 +247,7 @@ async function confirmar(p: any, a: any) {
 
   const nomes: Record<string, string> = { pix: "Pix", boleto: "boleto", cartao: atual.parcelas > 1 ? `cartão em ${atual.parcelas}x` : "cartão" };
   const parte = atual.parte === "entrada" ? "Entrada" : atual.parte === "saldo" ? "Saldo" : "Pagamento total";
-  const msg = `💰 ${parte} recebido!\nProposta ${d.numero || ""} · ${d.cliente?.empresa || ""}\n${brl(Number(atual.valor))} no ${nomes[atual.forma] || atual.forma}.\n` +
+  const msg = `💰 ${parte} ${atual.parte === "entrada" ? "recebida" : "recebido"}!\nProposta ${d.numero || ""} · ${d.cliente?.empresa || ""}\n${brl(Number(atual.valor))} no ${nomes[atual.forma] || atual.forma}.\n` +
     (s.situacao === "quitado" ? "Projeto quitado. ✅" : `Projeto confirmado, o prazo começa agora. Falta ${brl(s.restante)} de saldo` + (novo.financeiro.saldoQuando === "entrega" ? " (o cliente paga perto da entrega)." : "."));
   await avisarWhats(msg);
 }
