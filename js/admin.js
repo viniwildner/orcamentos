@@ -1118,17 +1118,18 @@
       <div class="dlg-campos">
         <label class="campo m3"><span class="rot">O que foi pago</span><select name="parte">${(pago > 0 ? ['saldo'] : ['entrada', 'total']).map(k => `<option value="${k}"${k === parte ? ' selected' : ''}>${NOMES_PARTE[k]}</option>`).join('')}</select></label>
         <label class="campo m3"><span class="rot">Forma</span><select name="forma"><option value="pix">Pix</option><option value="manual">Transferência ou dinheiro</option><option value="cartao">Cartão</option><option value="boleto">Boleto</option></select></label>
-        <label class="campo m3"><span class="rot">Valor recebido</span><div class="prefixo"><span>R$</span><input name="valor" type="number" step="0.01" inputmode="decimal" required value="${(parte === 'entrada' ? R.entrada : falta).toFixed(2)}"></div></label>
+        <label class="campo m3"><span class="rot">Valor recebido</span><div class="prefixo"><span>R$</span><input name="valor" type="text" inputmode="decimal" autocomplete="off" required value="${brl(parte === 'entrada' ? R.entrada : falta)}"></div></label>
         <label class="campo m3"><span class="rot">Data</span><input name="data" type="date" required value="${hoje}" max="${hoje}"></label>
       </div>
       <div class="acoes"><button type="button" class="btn btn--g" data-fechar>Cancelar</button><button class="btn btn--p" data-ok>${ic('check')}Registrar</button></div></form>`;
     dlg.showModal();
     const f = dlg.querySelector('form');
-    f.elements.parte.onchange = () => { f.elements.valor.value = (f.elements.parte.value === 'entrada' ? R.entrada : falta).toFixed(2); };
+    f.elements.parte.onchange = () => { f.elements.valor.value = brl(f.elements.parte.value === 'entrada' ? R.entrada : falta); };
     dlg.querySelector('[data-fechar]').onclick = () => dlg.close();
     f.onsubmit = async e => {
       e.preventDefault();
-      const v = Number(f.elements.valor.value);
+      const bruto = String(f.elements.valor.value).trim().replace(/[^\d.,]/g, '');
+      const v = Math.round(Number(bruto.includes(',') ? bruto.replace(/\./g, '').replace(',', '.') : bruto) * 100) / 100;
       if (!(v > 0)) { f.elements.valor.focus(); return; }
       dlg.close();
       try {
