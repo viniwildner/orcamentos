@@ -150,14 +150,19 @@ window.WD = window.WD || {};
       async salvarPagamento(p) { return ok(await sb.from('pagamentos').upsert(clone(p)).select().single()); },
       async excluirPagamento(id) { ok(await sb.from('pagamentos').delete().eq('id', id)); },
       async cobrar(id, b) { return funcao(Object.assign({}, b, { acao: 'criar', id })); },
-      async situacaoPagamento(id) { return funcao({ acao: 'situacao', id }); }
+      async situacaoPagamento(id) { return funcao({ acao: 'situacao', id }); },
+      async enviarEmail(dados) { return funcao(Object.assign({ acao: 'enviarEmail' }, dados)); }
     };
     /* Função "asaas" no servidor (Edge Function): devolve a mensagem de erro em português */
     async function funcao(corpo) {
       const r = await sb.functions.invoke('asaas', { body: corpo });
       if (r.error) {
         let msg = 'Não foi possível falar com o sistema de pagamento. Tente de novo em instantes.';
-        try { const j = await r.error.context.json(); if (j && j.erro) msg = j.erro; } catch (e) { /* sem corpo */ }
+        const ctx = r.error.context, st = ctx && ctx.status;
+        let corpoErro = '';
+        try { corpoErro = await ctx.text(); const j = JSON.parse(corpoErro); if (j && j.erro) msg = j.erro; } catch (e) { /* sem corpo JSON */ }
+        console.error('Função asaas:', st || r.error.name, corpoErro || r.error.message);
+        if (msg.startsWith('Não foi possível falar')) msg += ` (código ${st || r.error.name || 'rede'})`;
         throw new Error(msg);
       }
       return r.data;

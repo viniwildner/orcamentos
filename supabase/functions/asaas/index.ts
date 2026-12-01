@@ -13,7 +13,6 @@
 // Desligue "Verify JWT" desta função: o cliente da proposta não tem login.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import { SMTPClient } from "https://deno.land/x/denomailer@1.6.0/mod.ts";
 
 const env = (k: string) => Deno.env.get(k) || "";
 const ASAAS = env("ASAAS_URL") || "https://api-sandbox.asaas.com/v3";
@@ -252,27 +251,51 @@ async function confirmar(p: any, a: any) {
   await avisarWhats(msg);
 }
 
-// Aviso para você quando um pagamento cai.
-// E-mail pelo SMTP da Hostinger (seu e-mail do domínio): SMTP_USUARIO + SMTP_SENHA + EMAIL_MARCUS
-//   (SMTP_SERVIDOR é opcional, o padrão é smtp.hostinger.com, porta 465).
-// WhatsApp pelo CallMeBot, se voltar a funcionar: CALLMEBOT_KEY + WHATS_MARCUS.
-// Tudo é opcional: sem as chaves, nada é enviado e o pagamento funciona igual.
+// ---------- E-mail pelo SMTP da Hostinger (seu e-mail do domínio) ----------
+// SMTP_USUARIO + SMTP_SENHA (SMTP_SERVIDOR é opcional, padrão smtp.hostinger.com, porta 465).
+const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+async function enviarEmail(para: string, assunto: string, texto: string, html: string, nome = "Wildner Design") {
+  const usuario = env("SMTP_USUARIO"), senha = env("SMTP_SENHA");
+  if (!usuario || !senha) throw new Erro("O e-mail de envio ainda não foi configurado no Supabase (SMTP_USUARIO e SMTP_SENHA).");
+  const { SMTPClient } = await import("https://deno.land/x/denomailer@1.6.0/mod.ts");
+  const smtp = new SMTPClient({ connection: { hostname: env("SMTP_SERVIDOR") || "smtp.hostinger.com", port: 465, tls: true, auth: { username: usuario, password: senha } } });
+  try { await smtp.send({ from: `${nome} <${usuario}>`, to: para, replyTo: usuario, subject: assunto.slice(0, 200), content: texto, html }); }
+  finally { await smtp.close().catch(() => {}); }
+}
+
+// Aviso para você quando um pagamento cai: e-mail (EMAIL_MARCUS, ou o próprio SMTP_USUARIO)
+// e WhatsApp pelo CallMeBot, se voltar a funcionar (CALLMEBOT_KEY + WHATS_MARCUS). Tudo é opcional.
 async function avisarWhats(texto: string) {
-  const usuario = env("SMTP_USUARIO"), senha = env("SMTP_SENHA"), para = env("EMAIL_MARCUS") || usuario;
-  if (usuario && senha && para) {
+  const para = env("EMAIL_MARCUS") || env("SMTP_USUARIO");
+  if (para && env("SMTP_SENHA")) {
     const linhas = texto.split("\n");
     const assunto = linhas[0].replace(/^💰\s*/, "") + (linhas[1] ? " · " + linhas[1] : "");
-    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111013">${linhas.map((l) => l.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!))).join("<br>")}</div>`;
-    try {
-      const smtp = new SMTPClient({ connection: { hostname: env("SMTP_SERVIDOR") || "smtp.hostinger.com", port: 465, tls: true, auth: { username: usuario, password: senha } } });
-      await smtp.send({ from: `Orçamentos Wildner <${usuario}>`, to: para, subject: assunto.slice(0, 150), content: texto, html });
-      await smtp.close();
-    } catch (e) { console.error("Aviso por e-mail falhou:", e); }
+    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111013">${linhas.map(escHtml).join("<br>")}</div>`;
+    try { await enviarEmail(para, assunto, texto, html, "Orçamentos Wildner"); } catch (e) { console.error("Aviso por e-mail falhou:", e); }
   }
   const key = env("CALLMEBOT_KEY"), fone = soDigitos(env("WHATS_MARCUS"));
   if (key && fone) {
     try { await fetch(`https://api.callmebot.com/whatsapp.php?phone=${fone}&apikey=${encodeURIComponent(key)}&text=${encodeURIComponent(texto)}`); } catch (_) { /* aviso é opcional */ }
   }
+}
+
+// Envio da proposta por e-mail, pelo painel. Só para quem está logado no painel.
+async function enviarProposta(req: Request, b: any) {
+  const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const { data: u } = await db.auth.getUser(jwt).catch(() => ({ data: { user: null } }));
+  if (!u?.user) throw new Erro("Entre no painel de novo para enviar.", 401);
+  const para = String(b.para || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) throw new Erro("Confira o e-mail do cliente.");
+  const assunto = String(b.assunto || "Proposta").trim();
+  const texto = String(b.corpo || "").slice(0, 10000);
+  const link = String(b.link || "");
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111013;max-width:560px">` +
+    texto.split(/\n{2,}/).map((par) => `<p style="margin:0 0 14px">${escHtml(par).replace(/\n/g, "<br>").replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" style="color:#077a52">$1</a>')}</p>`).join("") +
+    (/^https:\/\//.test(link) ? `<p style="margin:22px 0"><a href="${escHtml(link)}" style="display:inline-block;background:#0ffaa4;color:#111013;text-decoration:none;font-weight:bold;padding:13px 22px;border-radius:6px">Ver a proposta</a></p>` : "") +
+    `</div>`;
+  try { await enviarEmail(para, assunto, texto, html); }
+  catch (e) { console.error("Envio da proposta falhou:", e); throw e instanceof Erro ? e : new Erro("O servidor de e-mail recusou o envio. Confira SMTP_USUARIO e SMTP_SENHA no Supabase."); }
+  return { ok: true };
 }
 
 async function webhook(req: Request) {
@@ -298,6 +321,7 @@ Deno.serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     if (b.acao === "situacao") return json(await situacao(String(b.id || "")));
     if (b.acao === "criar") return json(await criar(b));
+    if (b.acao === "enviarEmail") return json(await enviarProposta(req, b));
     return json({ erro: "Ação desconhecida" }, 400);
   } catch (e) {
     const st = e instanceof Erro ? e.status : 500;

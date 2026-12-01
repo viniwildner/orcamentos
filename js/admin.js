@@ -787,12 +787,13 @@
     if (o && o.id) { if (atual !== o) { await salvarAgora(); atual = o; sujo = false; } } else await salvarAgora();
     const m = WD.cfgDoTipo(cfg, atual.tipo).mensagens || WD.CONFIG_PADRAO.mensagens;
     const local = WD.store.modo === 'local';
+    const direto = !local && !!WD.store.enviarEmail;
     dlg.innerHTML = `<div class="dlg"><h2>Enviar proposta</h2>
       ${local ? `<p class="aviso-local" style="margin:0"><span class="ponto"></span><span><b>Modo local:</b> o link só abre neste navegador. Envie o PDF até conectar o banco de dados online.</span></p>` : `<p>O cliente abre a proposta pelo link, escolhe a forma de pagamento e aprova. Você acompanha o status aqui.</p>`}
       <div class="link"><input readonly value="${esc(linkCliente())}" id="env-link"><button class="btn btn--g" id="env-copiar">${ic('link')}Copiar</button></div>
       <div class="tabs seg"><button class="on" data-canal="whats">${ic('whats')}WhatsApp</button><button data-canal="email">${ic('mail')}E-mail</button></div>
       <div id="env-whats"><textarea id="env-msg">${esc(preencher(m.whatsapp))}</textarea><p class="dica" style="font-size:12.5px;color:var(--texto-3);margin-top:6px">${atual.cliente.whatsapp ? 'Vai para ' + esc(atual.cliente.whatsapp) : 'Sem WhatsApp do cliente: você escolhe o contato ao abrir.'}</p></div>
-      <div id="env-email" hidden><div class="campo" style="margin-bottom:8px"><input type="text" id="env-assunto" value="${esc(preencher(m.emailAssunto))}"></div><textarea id="env-corpo" style="min-height:180px">${esc(preencher(m.emailCorpo))}</textarea><p class="dica" style="font-size:12.5px;color:var(--texto-3);margin-top:6px">${atual.cliente.email ? 'Para ' + esc(atual.cliente.email) + '. Abre no seu programa de e-mail.' : 'Sem e-mail do cliente cadastrado.'}</p></div>
+      <div id="env-email" hidden><div class="campo" style="margin-bottom:8px"><label for="env-para">Para</label><input type="email" id="env-para" value="${esc(atual.cliente.email || '')}" placeholder="email@cliente.com.br"></div><div class="campo" style="margin-bottom:8px"><label for="env-assunto">Assunto</label><input type="text" id="env-assunto" value="${esc(preencher(m.emailAssunto))}"></div><textarea id="env-corpo" style="min-height:180px">${esc(preencher(m.emailCorpo))}</textarea><p class="dica" style="font-size:12.5px;color:var(--texto-3);margin-top:6px">${direto ? `Sai do seu e-mail ${esc(cfg.empresa.email || 'da empresa')}, com um botão "Ver a proposta". <button type="button" class="link-btn" id="env-mailto">Prefere abrir no seu programa de e-mail?</button>` : 'Abre no seu programa de e-mail.'}</p></div>
       <div class="acoes"><button class="btn btn--g" data-fechar>Fechar</button><button class="btn btn--g" id="env-pdf">${ic('download')}PDF</button><button class="btn btn--p" id="env-ir">${ic('send')}Abrir WhatsApp</button></div></div>`;
     dlg.showModal();
     let canal = 'whats';
@@ -801,14 +802,24 @@
     $$('[data-canal]', dlg).forEach(b => b.onclick = () => {
       canal = b.dataset.canal; $$('[data-canal]', dlg).forEach(x => x.classList.toggle('on', x === b));
       $('#env-whats').hidden = canal !== 'whats'; $('#env-email').hidden = canal !== 'email';
-      $('#env-ir').innerHTML = `${ic('send')}${canal === 'whats' ? 'Abrir WhatsApp' : 'Abrir e-mail'}`;
+      $('#env-ir').innerHTML = `${ic('send')}${canal === 'whats' ? 'Abrir WhatsApp' : direto ? 'Enviar e-mail' : 'Abrir e-mail'}`;
     });
     $('#env-copiar').onclick = async () => { try { await navigator.clipboard.writeText(linkCliente()); } catch (e) { $('#env-link').select(); document.execCommand('copy'); } const mudouSt = await marcarEnviado(); toast(mudouSt ? 'Link copiado · proposta marcada como Enviada' : 'Link copiado'); };
     $('#env-pdf').onclick = e => $('#editor') ? menuPDF(e) : WD.menuPDF(e.currentTarget, m => pdfDe(atual, m));
-    $('#env-ir').onclick = () => {
-      if (canal === 'whats') { const n = foneCliente(); window.open(`https://wa.me/${n}?text=${encodeURIComponent($('#env-msg').value)}`, '_blank', 'noopener'); }
-      else location.href = `mailto:${encodeURIComponent(atual.cliente.email || '')}?subject=${encodeURIComponent($('#env-assunto').value)}&body=${encodeURIComponent($('#env-corpo').value)}`;
-      marcarEnviado(); dlg.close();
+    const abrirMailto = () => { location.href = `mailto:${encodeURIComponent($('#env-para').value.trim())}?subject=${encodeURIComponent($('#env-assunto').value)}&body=${encodeURIComponent($('#env-corpo').value)}`; marcarEnviado(); dlg.close(); };
+    const bm = $('#env-mailto'); if (bm) bm.onclick = abrirMailto;
+    $('#env-ir').onclick = async () => {
+      if (canal === 'whats') { const n = foneCliente(); window.open(`https://wa.me/${n}?text=${encodeURIComponent($('#env-msg').value)}`, '_blank', 'noopener'); marcarEnviado(); dlg.close(); return; }
+      if (!direto) return abrirMailto();
+      const para = $('#env-para'), bt = $('#env-ir');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para.value.trim())) { para.setCustomValidity('Digite o e-mail do cliente.'); para.reportValidity(); para.oninput = () => para.setCustomValidity(''); return; }
+      bt.disabled = true; bt.innerHTML = `${ic('send')}Enviando…`;
+      try {
+        await WD.store.enviarEmail({ para: para.value.trim(), assunto: $('#env-assunto').value, corpo: $('#env-corpo').value, link: linkCliente() });
+        if (!atual.cliente.email) { atual.cliente.email = para.value.trim(); sujo = true; }
+        await marcarEnviado(); if (sujo) await salvarAgora();
+        dlg.close(); toast(`E-mail enviado para ${para.value.trim()}`, null, null, 4000);
+      } catch (e) { bt.disabled = false; bt.innerHTML = `${ic('send')}Enviar e-mail`; toast(e.message || 'Não deu certo. Tente de novo.', null, null, 6000); }
     };
   }
   async function marcarEnviado() {
