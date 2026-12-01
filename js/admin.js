@@ -432,10 +432,10 @@
     let corpo;
     if (rec) {
       const max = Math.max(1, ...meses.map(m => m.rec));
-      corpo = `<ul class="legenda"><li><i class="f--aprovado"></i>Recebido <b class="num">R$ ${brl(tot.rec, false)}</b></li><li><i class="f--liquido"></i>Líquido, sem taxas <b class="num">R$ ${brl(tot.liq, false)}</b></li></ul>
+      corpo = `<ul class="legenda"><li><i class="f--aprovado"></i>Recebido <b class="num">R$ ${brl(tot.rec, false)}</b></li><li>Líquido, sem as taxas <b class="num">R$ ${brl(tot.liq, false)}</b></li></ul>
       <div class="barras" role="img" aria-label="${meses.map(m => `${m.longo}: recebido R$ ${brl(m.rec, false)}`).join('; ')}">
       ${meses.map(m => `<div class="mes"><div class="cols">
-        <i class="b b--larga f--aprovado" style="height:${m.rec / max * 100}%" title="Recebido em ${m.longo}: R$ ${brl(m.rec, false)} em ${m.nR} ${m.nR === 1 ? 'pagamento' : 'pagamentos'} · R$ ${brl(m.liq, false)} líquido">${m.rec ? `<em>${k(m.rec)}</em>` : ''}${m.rec ? `<s class="f--liquido" style="height:${m.liq / m.rec * 100}%"></s>` : ''}</i>
+        <i class="b b--larga f--aprovado" style="height:${m.rec / max * 100}%" title="Recebido em ${m.longo}: R$ ${brl(m.rec, false)} em ${m.nR} ${m.nR === 1 ? 'pagamento' : 'pagamentos'} · R$ ${brl(m.liq, false)} líquido">${m.rec ? `<em>${k(m.rec)}</em>` : ''}</i>
       </div><span>${m.nome}</span></div>`).join('')}</div>`;
     } else {
       const max = Math.max(1, ...meses.map(m => Math.max(m.env, m.apr)));
@@ -457,7 +457,7 @@
     const ind = [
       [rec ? 'Média recebida por mês' : 'Média aprovada por mês', `R$ ${brl(media, false)}`, 'nos últimos 6 meses'],
       ['Ticket médio', ticket ? `R$ ${brl(ticket, false)}` : '—', `${aprovTodos.length} ${aprovTodos.length === 1 ? 'proposta aprovada' : 'propostas aprovadas'}`],
-      ['Tempo até aprovar', tempo == null ? '—' : tempo < 1 ? 'No mesmo dia' : `${tempo} ${tempo === 1 ? 'dia' : 'dias'}`, 'em média, do envio à aprovação'],
+      ['Tempo até aprovar', tempo == null ? '—' : tempo < 1 ? 'No mesmo dia' : `${tempo} ${tempo === 1 ? 'dia' : 'dias'}`, 'do envio à aprovação'],
       ['Melhor mês', melhor[base] ? `<span class="cap">${melhor.longo}</span>` : '—', melhor[base] ? `R$ ${brl(melhor[base], false)} ${rec ? 'recebidos' : 'aprovados'}` : 'nos últimos 6 meses'],
     ];
     return `<div class="pn-cab"><h2 class="pn-t">Últimos 6 meses</h2>${abas}</div>${corpo}
@@ -497,7 +497,7 @@
         <div class="nums">
           <div class="met"><span>Em negociação</span><b class="num">R$ ${brl(soma(abertos), false)}</b><small>${abertos.length} ${abertos.length === 1 ? 'proposta enviada' : 'propostas enviadas'}</small></div>
           <div class="met met--verde"><span>Aprovado</span><b class="num">R$ ${brl(soma(aprov), false)}</b><small>R$ ${brl(soma(aprov, 'liquido'), false)} líquido, sem comissões</small></div>
-          <div class="met met--neutro"><span>Comissões</span><b class="num">R$ ${brl(comAprov, false)}</b><small>${comAPagar ? `<a href="#/financeiro">R$ ${brl(comAPagar, false)} a pagar</a>` : comAprov ? 'todas pagas' : 'dos aprovados'}${comAbertos ? ` · + R$ ${brl(comAbertos, false)} em negociação` : ''}</small></div>
+          <div class="met met--neutro"><span>Comissões</span><b class="num">R$ ${brl(comAprov, false)}</b><small>${comAPagar ? `<a href="#/financeiro">R$ ${brl(comAPagar, false)} a pagar</a>` : comAprov ? `${ic('check')}Todas pagas` : comAbertos ? `R$ ${brl(comAbertos, false)} em negociação` : 'dos aprovados'}</small></div>
           <div class="met"><span>Taxa de aprovação</span><b class="num">${taxa}</b><small>${aprov.length} de ${decididos} decididas</small></div>
         </div>
         ${totalFunil ? `<div class="funil" role="img" aria-label="Valor por status">${funil.filter(([, v]) => v).map(([s, v]) => `<i class="f--${s}" style="flex:${v}" title="${STATUS[s]}: R$ ${brl(v, false)}"></i>`).join('')}</div>
@@ -1217,7 +1217,7 @@
   }
 
   /* ---------- Financeiro: o que entrou e o que falta receber ---------- */
-  let filtroFin = 'pago';
+  let filtroFin = 'pago', filtroCom = 'apagar';
   async function telaFinanceiro() {
     marcarNav('financeiro');
     tela.innerHTML = `<div class="pagina"><p style="color:var(--texto-3)">Carregando…</p></div>`;
@@ -1232,7 +1232,12 @@
     const aReceber = lista.filter(x => x.status === 'aprovado' && x.fin && Number(x.fin.pago) > 0 && faltaDe(x) > 0.01).sort((a, b) => (a.fin.situacao === 'pronto' ? -1 : 0) - (b.fin.situacao === 'pronto' ? -1 : 0));
     const semPagar = lista.filter(x => x.pedidoEm && x.status !== 'aprovado' && x.status !== 'recusado');
     const pendentes = pags.filter(p => p.status === 'pendente');
-    const comPagar = lista.filter(x => x.status === 'aprovado' && !x.importado && x.comissao > 0 && !x.comissaoPaga);
+    const comTodas = lista.filter(x => x.status === 'aprovado' && !x.importado && x.comissao > 0);
+    const comPagar = comTodas.filter(x => !x.comissaoPaga);
+    const comPagas = comTodas.filter(x => x.comissaoPaga).sort((a, b) => String(b.comissaoPaga.em).localeCompare(String(a.comissaoPaga.em)));
+    if (!comPagar.length && comPagas.length) filtroCom = 'pagas';
+    const valorPago = x => Number(x.comissaoPaga.valor != null ? x.comissaoPaga.valor : x.comissao);
+    const pagasAno = comPagas.filter(x => String(x.comissaoPaga.em).slice(0, 4) === anoAt);
     const nomeMes = agora.toLocaleDateString('pt-BR', { month: 'long', timeZone: 'UTC' });
     tela.innerHTML = `<div class="pagina">
       <div class="cab-pag"><div><h1>Financeiro</h1><p>Entradas dos projetos: o que já caiu e o que ainda falta receber.</p></div>
@@ -1247,9 +1252,13 @@
         ${semPagar.map(x => { const cob = linkPagar(x, 'pagamento'); return `<li><a href="#/o/${x.id}"><b>${esc(x.cliente || 'Sem nome')}</b><span>${esc(x.numero || '')} · aprovou ${ha(x.pedidoEm)}, falta a entrada</span></a><span class="status status--visualizado">Aguardando pagamento</span><span class="num">${reais(x.valor)}</span>${cob ? `<a class="btn btn--sm btn--g" href="${esc(cob)}" target="_blank" rel="noopener">${ic('whatsapp')}Cobrar</a>` : '<span></span>'}</li>`; }).join('')}
         ${aReceber.map(x => { const cob = linkPagar(x, 'saldo'); return `<li><a href="#/o/${x.id}"><b>${esc(x.cliente || 'Sem nome')}</b><span>${esc(x.numero || '')} · saldo ${x.fin.saldoQuando === 'entrega' ? 'perto da entrega' : 'logo após a entrada'}${x.entrega ? `, entrega ${fmtData(x.entrega)}` : ''}</span></a>${statusHTML(x)}<span class="num">${reais(faltaDe(x))}</span>${cob ? `<a class="btn btn--sm btn--g" href="${esc(cob)}" target="_blank" rel="noopener">${ic('whatsapp')}Cobrar</a>` : '<span></span>'}</li>`; }).join('')}
       </ul></section>` : ''}
-      ${comPagar.length ? `<section class="painel-num fin-receber fin-com" aria-label="Comissões a pagar"><h2 class="pn-t">Comissões a pagar <small class="num">R$ ${brl(comPagar.reduce((t, x) => t + x.comissao, 0), false)}</small></h2><ul>
-        ${comPagar.map(x => `<li><a href="#/o/${x.id}"><b>${esc(x.comissaoPara || 'Parceiro')}</b><span>${esc(x.cliente || 'Sem nome')} · ${esc(x.numero || '')}${x.fin ? ` · ${WD.NOMES_FIN[x.fin.situacao] || ''}` : ''}</span></a><span></span><span class="num">${reais(x.comissao)}</span><button type="button" class="btn btn--sm btn--g" data-compaga="${x.id}">${ic('check')}Marcar como paga</button></li>`).join('')}
-      </ul></section>` : ''}
+      ${comTodas.length ? `<section class="painel-num fin-receber fin-com" aria-label="Comissões"><div class="pn-cab"><h2 class="pn-t">Comissões</h2>
+        <div class="filtros">${[['apagar', 'A pagar', comPagar.length, comPagar.reduce((t, x) => t + x.comissao, 0)], ['pagas', 'Pagas', comPagas.length, pagasAno.reduce((t, x) => t + valorPago(x), 0)]].map(([k, n, q]) => `<button type="button" class="chip${filtroCom === k ? ' on' : ''}" data-fcom="${k}">${n}<span class="num">${q}</span></button>`).join('')}</div></div>
+        <p class="fin-com-tot">${filtroCom === 'apagar' ? (comPagar.length ? `Falta pagar <b class="num">R$ ${brl(comPagar.reduce((t, x) => t + x.comissao, 0))}</b>` : 'Nenhuma comissão pendente.') : `Pago em ${anoAt}: <b class="num">R$ ${brl(pagasAno.reduce((t, x) => t + valorPago(x), 0))}</b>`}</p>
+        <ul>${(filtroCom === 'apagar' ? comPagar : comPagas).map(x => filtroCom === 'apagar'
+          ? `<li><a href="#/o/${x.id}"><b>${esc(x.comissaoPara || 'Parceiro')}</b><span>${esc(x.cliente || 'Sem nome')} · ${esc(x.numero || '')}${x.fin ? ` · ${WD.NOMES_FIN[x.fin.situacao] || ''}` : ''}</span></a><span></span><span class="num">${reais(x.comissao)}</span><button type="button" class="btn btn--sm btn--g" data-compaga="${x.id}">${ic('check')}Marcar como paga</button></li>`
+          : `<li><a href="#/o/${x.id}"><b>${esc(x.comissaoPara || 'Parceiro')}</b><span>${esc(x.cliente || 'Sem nome')} · ${esc(x.numero || '')} · paga em ${fmtData(x.comissaoPaga.em)}</span></a><span></span><span class="num">${reais(valorPago(x))}</span><button type="button" class="btn btn--sm btn--g" data-comdesfaz="${x.id}">Desfazer</button></li>`).join('')}</ul>
+      </section>` : ''}
       <div class="filtros-linha"><div class="filtros">${[['pago', 'Recebidos', pagos.length], ['pendente', 'Aguardando', pendentes.length], ['todos', 'Todos', pags.length]].map(([k, n, q]) => `<button class="chip${filtroFin === k ? ' on' : ''}" data-ffin="${k}">${n}<span class="num">${q}</span></button>`).join('')}</div></div>
       <div class="lista" id="fin-lista"></div></div>`;
     const desenhar = () => {
@@ -1267,6 +1276,12 @@
       }).join('');
     };
     desenhar();
+    $$('[data-fcom]').forEach(b => b.onclick = () => { filtroCom = b.dataset.fcom; telaFinanceiro(); });
+    $$('[data-comdesfaz]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { const o = await WD.store.obter(b.dataset.comdesfaz); if (!o) return; o.interno = Object.assign({}, o.interno); delete o.interno.comissaoPaga; await WD.store.salvar(o); toast('Comissão voltou para A pagar'); telaFinanceiro(); }
+      catch (e) { b.disabled = false; erro(e); }
+    });
     $$('[data-compaga]').forEach(b => b.onclick = async () => {
       b.disabled = true;
       try {

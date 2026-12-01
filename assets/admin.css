@@ -672,7 +672,6 @@ a.linha-f:hover{background:var(--superficie-2)}
 @media (max-width:640px){.fin-com li{grid-template-columns:minmax(0,1fr) auto}.fin-com li>span:empty{display:none}}
 
 /* Painel: visões do gráfico e indicadores */
-.f--liquido{background:color-mix(in srgb,var(--verde) 55%,var(--texto))}
 .barras .b--larga{width:min(40px,62%)}
 .graf-abas{display:inline-flex;padding:3px;border:1px solid var(--borda-sutil);border-radius:999px;background:var(--fundo)}
 .graf-abas button{font:500 13px/1 var(--sans);color:var(--texto-2);background:none;border:0;border-radius:999px;padding:7px 14px;cursor:pointer}
@@ -694,3 +693,9 @@ a.linha-f:hover{background:var(--superficie-2)}
 .linha-o .col-status small.com-st .i{width:13px;height:13px;color:var(--ok)}
 @media (max-width:760px){.indic{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}}
 @media (max-width:640px){.linha-o .col-status small.com-st{display:flex;justify-content:flex-end}}
+
+.fin-com .pn-cab{margin-bottom:6px}
+.fin-com .pn-cab .filtros{gap:6px}
+.fin-com-tot{margin:4px 0 6px;font-size:13.5px;color:var(--texto-2)}
+.fin-com-tot b{color:var(--texto);font-weight:600}
+.met small .i{width:13px;height:13px;vertical-align:-2px;margin-right:4px;color:var(--ok)}
