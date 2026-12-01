@@ -251,10 +251,17 @@ async function confirmar(p: any, a: any) {
   await avisarWhats(msg);
 }
 
+// Aviso para você: Telegram (TELEGRAM_TOKEN + TELEGRAM_CHAT) e/ou WhatsApp pelo CallMeBot (CALLMEBOT_KEY + WHATS_MARCUS).
+// Os dois são opcionais; sem as chaves, nada é enviado e o resto funciona igual.
 async function avisarWhats(texto: string) {
+  const tg = env("TELEGRAM_TOKEN"), chat = env("TELEGRAM_CHAT");
+  if (tg && chat) {
+    try { await fetch(`https://api.telegram.org/bot${tg}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text: texto }) }); } catch (_) { /* aviso é opcional */ }
+  }
   const key = env("CALLMEBOT_KEY"), fone = soDigitos(env("WHATS_MARCUS"));
-  if (!key || !fone) return;
-  try { await fetch(`https://api.callmebot.com/whatsapp.php?phone=${fone}&apikey=${encodeURIComponent(key)}&text=${encodeURIComponent(texto)}`); } catch (_) { /* aviso é opcional */ }
+  if (key && fone) {
+    try { await fetch(`https://api.callmebot.com/whatsapp.php?phone=${fone}&apikey=${encodeURIComponent(key)}&text=${encodeURIComponent(texto)}`); } catch (_) { /* aviso é opcional */ }
+  }
 }
 
 async function webhook(req: Request) {
