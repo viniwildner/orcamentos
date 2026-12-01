@@ -670,3 +670,27 @@ a.linha-f:hover{background:var(--superficie-2)}
 .fin-com .pn-t small{font-size:13px;font-weight:500;color:var(--texto-2);margin-left:6px}
 .fin-com li{grid-template-columns:minmax(0,1fr) 0 110px auto}
 @media (max-width:640px){.fin-com li{grid-template-columns:minmax(0,1fr) auto}.fin-com li>span:empty{display:none}}
+
+/* Painel: visões do gráfico e indicadores */
+.f--liquido{background:color-mix(in srgb,var(--verde) 55%,var(--texto))}
+.barras .b--larga{width:min(40px,62%)}
+.graf-abas{display:inline-flex;padding:3px;border:1px solid var(--borda-sutil);border-radius:999px;background:var(--fundo)}
+.graf-abas button{font:500 13px/1 var(--sans);color:var(--texto-2);background:none;border:0;border-radius:999px;padding:7px 14px;cursor:pointer}
+.graf-abas button:hover{color:var(--texto)}
+.graf-abas button.on{background:var(--superficie);color:var(--texto);box-shadow:0 1px 2px rgba(17,16,19,.12)}
+.graf-abas button:focus-visible{outline:2px solid var(--ok);outline-offset:1px}
+.grafico>.legenda{margin:14px 0 0}
+.grafico .barras{margin-top:26px}
+.indic{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:22px 0 0;padding-top:18px;border-top:1px solid var(--borda-sutil)}
+.indic>div{min-width:0}
+.indic dt{font-size:12.5px;color:var(--texto-3)}
+.indic dd{margin:4px 0 0}
+.indic b{display:block;font:600 17px/1.3 var(--sans);color:var(--texto);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.indic small{display:block;font-size:12px;color:var(--texto-3);margin-top:2px;line-height:1.35}
+.indic .cap{text-transform:capitalize}
+.met small a{color:inherit;text-underline-offset:3px}
+.linha-o .col-status small.com-st{display:inline-flex;align-items:center;gap:4px;color:var(--texto-3)}
+.linha-o .col-status small.com-st.ok{color:var(--texto-2)}
+.linha-o .col-status small.com-st .i{width:13px;height:13px;color:var(--ok)}
+@media (max-width:760px){.indic{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:14px}}
+@media (max-width:640px){.linha-o .col-status small.com-st{display:flex;justify-content:flex-end}}

@@ -412,30 +412,64 @@
     }).join('')}</ul>${f.length > 6 ? `<p class="pd-mais">E mais ${f.length - 6}.</p>` : ''}</section>`;
   }
   /* Gráfico: valor enviado x aprovado por mês (data de cada status no histórico) */
-  function graficoMeses(lista) {
+  let modoGraf = null;
+  function graficoMeses(lista, pags) {
     const meses = []; const hoje = new Date();
-    for (let i = 5; i >= 0; i--) { const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1); meses.push({ k: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, nome: d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', ''), env: 0, apr: 0, com: 0, nE: 0, nA: 0 }); }
+    for (let i = 5; i >= 0; i--) { const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1); meses.push({ k: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, nome: d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', ''), longo: d.toLocaleDateString('pt-BR', { month: 'long' }), env: 0, apr: 0, com: 0, nE: 0, nA: 0, rec: 0, liq: 0, nR: 0 }); }
     const mes = iso => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+    const pagos = (pags || []).filter(p => p.status === 'pago' && p.pago_em);
+    pagos.forEach(p => { const m = meses.find(mm => mm.k === mes(p.pago_em)); if (!m) return; m.rec += Number(p.valor || 0); m.liq += Number(p.liquido == null ? p.valor : p.liquido || 0); m.nR++; });
+    if (!modoGraf) modoGraf = pagos.length ? 'recebido' : 'propostas';
     lista.forEach(x => (x.historico || []).forEach(e => {
       const m = meses.find(mm => mm.k === mes(e.em)); if (!m) return;
       if (e.status === 'enviado') { m.env += x.valor; m.nE++; }
       if (e.status === 'aprovado' && x.status === 'aprovado') { m.apr += x.valor; m.com += x.comissao; m.nA++; }
     }));
-    const max = Math.max(1, ...meses.map(m => Math.max(m.env, m.apr)));
     const k = v => v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : brl(v, false);
-    const tot = meses.reduce((a, m) => ({ env: a.env + m.env, apr: a.apr + m.apr, com: a.com + m.com }), { env: 0, apr: 0, com: 0 });
-    return `<div class="pn-cab"><h2 class="pn-t">Últimos 6 meses</h2><ul class="legenda"><li><i class="f--enviado"></i>Enviado <b class="num">R$ ${brl(tot.env, false)}</b></li><li><i class="f--aprovado"></i>Aprovado <b class="num">R$ ${brl(tot.apr, false)}</b></li><li><i class="f--comissao"></i>Comissão <b class="num">R$ ${brl(tot.com, false)}</b></li></ul></div>
-      <div class="barras" role="img" aria-label="${meses.map(m => `${m.nome}: enviado R$ ${brl(m.env, false)}, aprovado R$ ${brl(m.apr, false)}`).join('; ')}">
+    const tot = meses.reduce((a, m) => ({ env: a.env + m.env, apr: a.apr + m.apr, com: a.com + m.com, rec: a.rec + m.rec, liq: a.liq + m.liq }), { env: 0, apr: 0, com: 0, rec: 0, liq: 0 });
+    const rec = modoGraf === 'recebido';
+    const abas = `<div class="graf-abas" role="tablist" aria-label="O que mostrar">${[['recebido', 'Recebido'], ['propostas', 'Propostas']].map(([v, n]) => `<button type="button" role="tab" aria-selected="${modoGraf === v}" class="${modoGraf === v ? 'on' : ''}" data-graf="${v}">${n}</button>`).join('')}</div>`;
+    let corpo;
+    if (rec) {
+      const max = Math.max(1, ...meses.map(m => m.rec));
+      corpo = `<ul class="legenda"><li><i class="f--aprovado"></i>Recebido <b class="num">R$ ${brl(tot.rec, false)}</b></li><li><i class="f--liquido"></i>Líquido, sem taxas <b class="num">R$ ${brl(tot.liq, false)}</b></li></ul>
+      <div class="barras" role="img" aria-label="${meses.map(m => `${m.longo}: recebido R$ ${brl(m.rec, false)}`).join('; ')}">
       ${meses.map(m => `<div class="mes"><div class="cols">
-        <i class="b f--enviado" style="height:${m.env / max * 100}%" title="Enviado em ${m.nome}: R$ ${brl(m.env, false)} (${m.nE})">${m.env ? `<em>${k(m.env)}</em>` : ''}</i>
-        <i class="b f--aprovado" style="height:${m.apr / max * 100}%" title="Aprovado em ${m.nome}: R$ ${brl(m.apr, false)} (${m.nA}), comissão R$ ${brl(m.com, false)}">${m.apr ? `<em>${k(m.apr)}</em>` : ''}${m.com ? `<s class="f--comissao" style="height:${m.com / m.apr * 100}%"></s>` : ''}</i>
+        <i class="b b--larga f--aprovado" style="height:${m.rec / max * 100}%" title="Recebido em ${m.longo}: R$ ${brl(m.rec, false)} em ${m.nR} ${m.nR === 1 ? 'pagamento' : 'pagamentos'} · R$ ${brl(m.liq, false)} líquido">${m.rec ? `<em>${k(m.rec)}</em>` : ''}${m.rec ? `<s class="f--liquido" style="height:${m.liq / m.rec * 100}%"></s>` : ''}</i>
       </div><span>${m.nome}</span></div>`).join('')}</div>`;
+    } else {
+      const max = Math.max(1, ...meses.map(m => Math.max(m.env, m.apr)));
+      corpo = `<ul class="legenda"><li><i class="f--enviado"></i>Enviado <b class="num">R$ ${brl(tot.env, false)}</b></li><li><i class="f--aprovado"></i>Aprovado <b class="num">R$ ${brl(tot.apr, false)}</b></li><li><i class="f--comissao"></i>Comissão <b class="num">R$ ${brl(tot.com, false)}</b></li></ul>
+      <div class="barras" role="img" aria-label="${meses.map(m => `${m.longo}: enviado R$ ${brl(m.env, false)}, aprovado R$ ${brl(m.apr, false)}`).join('; ')}">
+      ${meses.map(m => `<div class="mes"><div class="cols">
+        <i class="b f--enviado" style="height:${m.env / max * 100}%" title="Enviado em ${m.longo}: R$ ${brl(m.env, false)} (${m.nE})">${m.env && m.env >= m.apr ? `<em>${k(m.env)}</em>` : ''}</i>
+        <i class="b f--aprovado" style="height:${m.apr / max * 100}%" title="Aprovado em ${m.longo}: R$ ${brl(m.apr, false)} (${m.nA}), comissão R$ ${brl(m.com, false)}">${m.apr && m.apr > m.env ? `<em>${k(m.apr)}</em>` : ''}${m.com ? `<s class="f--comissao" style="height:${m.com / m.apr * 100}%"></s>` : ''}</i>
+      </div><span>${m.nome}</span></div>`).join('')}</div>`;
+    }
+    // Indicadores
+    const aprovTodos = lista.filter(x => x.status === 'aprovado' && x.valor > 0);
+    const ticket = aprovTodos.length ? aprovTodos.reduce((t, x) => t + x.valor, 0) / aprovTodos.length : 0;
+    const dias = lista.filter(x => !x.importado && x.status === 'aprovado').map(x => { const h = x.historico || []; const e = h.find(z => z.status === 'enviado'); const a = [...h].reverse().find(z => z.status === 'aprovado'); return e && a ? (new Date(a.em) - new Date(e.em)) / 864e5 : null; }).filter(v => v != null && v >= 0);
+    const tempo = dias.length ? Math.round(dias.reduce((t, v) => t + v, 0) / dias.length) : null;
+    const base = rec ? 'rec' : 'apr';
+    const media = tot[base] / 6;
+    const melhor = meses.reduce((a, m) => m[base] > a[base] ? m : a, meses[0]);
+    const ind = [
+      [rec ? 'Média recebida por mês' : 'Média aprovada por mês', `R$ ${brl(media, false)}`, 'nos últimos 6 meses'],
+      ['Ticket médio', ticket ? `R$ ${brl(ticket, false)}` : '—', `${aprovTodos.length} ${aprovTodos.length === 1 ? 'proposta aprovada' : 'propostas aprovadas'}`],
+      ['Tempo até aprovar', tempo == null ? '—' : tempo < 1 ? 'No mesmo dia' : `${tempo} ${tempo === 1 ? 'dia' : 'dias'}`, 'em média, do envio à aprovação'],
+      ['Melhor mês', melhor[base] ? `<span class="cap">${melhor.longo}</span>` : '—', melhor[base] ? `R$ ${brl(melhor[base], false)} ${rec ? 'recebidos' : 'aprovados'}` : 'nos últimos 6 meses'],
+    ];
+    return `<div class="pn-cab"><h2 class="pn-t">Últimos 6 meses</h2>${abas}</div>${corpo}
+      <dl class="indic">${ind.map(([t, v, s]) => `<div><dt>${t}</dt><dd><b class="num">${v}</b><small>${s}</small></dd></div>`).join('')}</dl>`;
   }
   let filtro = 'todos', busca = '', filtroTipo = 'todos', soImp = false;
   async function telaLista() {
     marcarNav('lista');
     tela.innerHTML = `<div class="pagina"><p style="color:var(--texto-3)">Carregando…</p></div>`;
     try { await carregarLista(); } catch (e) { return erro(e); }
+    let pags = [];
+    if (ON) { try { pags = await WD.store.listarPagamentos(); } catch (e) { pags = []; } }
     const soma = (arr, k) => arr.reduce((n, x) => n + Number(x[k || 'valor'] || 0), 0);
     const novos = lista.filter(x => !x.importado);
     const nImp = lista.length - novos.length;
@@ -448,6 +482,7 @@
     const vis = lista.filter(x => soImp ? x.importado : !x.importado);
     const conta = s => s === 'todos' ? vis.length : vis.filter(x => x.status === s).length;
     const comAprov = soma(aprov, 'comissao'), comAbertos = soma(abertos, 'comissao');
+    const comAPagar = soma(aprov.filter(x => !x.comissaoPaga), 'comissao');
     const entregas = aprov.filter(x => x.entrega).sort((a, b) => a.entrega.localeCompare(b.entrega));
     const semDados = novos.every(x => x.status === 'rascunho') && !nImp;
     const tiposUsados = Object.keys(WD.TIPOS).filter(t => vis.some(x => (x.tipo || 'website') === t));
@@ -462,7 +497,7 @@
         <div class="nums">
           <div class="met"><span>Em negociação</span><b class="num">R$ ${brl(soma(abertos), false)}</b><small>${abertos.length} ${abertos.length === 1 ? 'proposta enviada' : 'propostas enviadas'}</small></div>
           <div class="met met--verde"><span>Aprovado</span><b class="num">R$ ${brl(soma(aprov), false)}</b><small>R$ ${brl(soma(aprov, 'liquido'), false)} líquido, sem comissões</small></div>
-          <div class="met met--neutro"><span>Comissões</span><b class="num">R$ ${brl(comAprov, false)}</b><small>dos aprovados${comAbertos ? ` · + R$ ${brl(comAbertos, false)} em negociação` : ''}</small></div>
+          <div class="met met--neutro"><span>Comissões</span><b class="num">R$ ${brl(comAprov, false)}</b><small>${comAPagar ? `<a href="#/financeiro">R$ ${brl(comAPagar, false)} a pagar</a>` : comAprov ? 'todas pagas' : 'dos aprovados'}${comAbertos ? ` · + R$ ${brl(comAbertos, false)} em negociação` : ''}</small></div>
           <div class="met"><span>Taxa de aprovação</span><b class="num">${taxa}</b><small>${aprov.length} de ${decididos} decididas</small></div>
         </div>
         ${totalFunil ? `<div class="funil" role="img" aria-label="Valor por status">${funil.filter(([, v]) => v).map(([s, v]) => `<i class="f--${s}" style="flex:${v}" title="${STATUS[s]}: R$ ${brl(v, false)}"></i>`).join('')}</div>
@@ -474,7 +509,7 @@
         </div><input class="busca" type="search" placeholder="Buscar cliente ou número" aria-label="Buscar cliente ou número" value="${esc(busca)}" id="busca"></div>
       <div class="lista" id="lista"></div>
       ${semDados ? '' : `<div class="painel-duplo">
-        <section class="painel-num grafico" aria-label="Últimos 6 meses">${graficoMeses(lista)}</section>
+        <section class="painel-num grafico" aria-label="Últimos 6 meses" id="grafico">${graficoMeses(lista, pags)}</section>
         <section class="painel-num entregas" aria-label="Próximas entregas"><h2 class="pn-t">Próximas entregas</h2>
           ${entregas.length ? `<ul>${entregas.slice(0, 5).map(x => { const n = WD.diasAte(x.entrega); return `<li><a href="#/o/${x.id}"><b>${esc(x.cliente || 'Sem nome')}</b><span>Começou em ${fmtData(x.inicio)}</span></a><span class="ent${n < 0 ? ' atraso' : n <= 7 ? ' perto' : ''}"><b class="num">${fmtData(x.entrega)}</b><small>${faltam(x.entrega)}</small></span></li>`; }).join('')}</ul>` : '<p class="pn-vazio">Quando um cliente aprovar, o prazo de entrega aparece aqui.</p>'}
         </section>
@@ -484,6 +519,8 @@
     desenharLista();
     $('#novo').onclick = escolherTipo;
     $('#importar').onclick = abrirImportar;
+    const ligarGraf = () => $$('[data-graf]').forEach(b => b.onclick = () => { modoGraf = b.dataset.graf; $('#grafico').innerHTML = graficoMeses(lista, pags); ligarGraf(); });
+    ligarGraf();
     const bImp = $('[data-filtro-imp]'); if (bImp) bImp.onclick = () => { soImp = !soImp; filtro = 'todos'; filtroTipo = 'todos'; telaLista(); };
     $$('[data-filtro]').forEach(b => b.onclick = () => { filtro = b.dataset.filtro; $$('[data-filtro]').forEach(x => x.classList.toggle('on', x === b)); desenharLista(); });
     $('#busca').oninput = e => { busca = e.target.value; desenharLista(); };
@@ -500,7 +537,7 @@
       itens.map(x => `<div class="linha-o" data-id="${x.id}">
         <span class="cli"><i class="av t--${esc(x.tipo || 'website')}" aria-hidden="true">${esc(iniciais(x.cliente))}</i><span><b><a class="linha-link" href="#/o/${x.id}">${esc(x.cliente || 'Sem nome')}</a></b><span>${tagTipo(x.tipo)}${x.importado ? `<span class="tag-imp">Importado</span>` : ''}${x.contato ? `<span class="cli-contato"> · ${esc(x.contato)}</span>` : ''}</span></span></span>
         <span class="col-num num">${esc(x.numero || '—')}</span>
-        <span class="col-status">${statusHTML(x)}${x.pedidoEm && x.status !== 'aprovado' ? `<small class="pediu">${ic('flag')}${ON ? 'Aguardando pagamento' : 'Pediu aprovação'}</small>` : `<small class="num" title="${x.dataStatus ? esc(new Date(x.dataStatus).toLocaleString('pt-BR')) : ''}">${x.importado ? fmtData(x.data) : x.dataStatus ? ha(x.dataStatus) : ''}</small>`}</span>
+        <span class="col-status">${statusHTML(x)}${x.pedidoEm && x.status !== 'aprovado' ? `<small class="pediu">${ic('flag')}${ON ? 'Aguardando pagamento' : 'Pediu aprovação'}</small>` : x.status === 'aprovado' && x.comissao > 0 ? `<small class="com-st${x.comissaoPaga ? ' ok' : ''}" title="Comissão de R$ ${brl(x.comissao)}${x.comissaoPara ? ' para ' + esc(x.comissaoPara) : ''}">${x.comissaoPaga ? ic('check') + 'Comissão paga' : 'Comissão a pagar'}</small>` : `<small class="num" title="${x.dataStatus ? esc(new Date(x.dataStatus).toLocaleString('pt-BR')) : ''}">${x.importado ? fmtData(x.data) : x.dataStatus ? ha(x.dataStatus) : ''}</small>`}</span>
         <span class="col-valor num">R$ ${brl(x.valor, false)}${x.comissao ? `<small title="Comissão${x.comissaoPara ? ' para ' + esc(x.comissaoPara) : ''}">com. R$ ${brl(x.comissao, false)}</small>` : ''}</span>
         <span class="col-data">${x.entrega ? (() => { const n = WD.diasAte(x.entrega); return `<b class="num${n < 0 ? ' atraso' : n <= 7 ? ' perto' : ''}">${fmtData(x.entrega)}</b><small>${faltam(x.entrega)}</small>`; })() : `<small>${x.importado || x.status === 'aprovado' || x.status === 'recusado' ? '—' : 'após aprovar'}</small>`}</span>
         <span class="acts">${x.importado ? `${x.pdf ? `<a class="icone-btn" href="${esc(x.pdf)}" target="_blank" rel="noopener" title="Abrir PDF original" aria-label="Abrir PDF original">${ic('external')}</a>` : ''}` : `
