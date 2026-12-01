@@ -252,9 +252,21 @@ async function confirmar(p: any, a: any) {
 }
 
 // Aviso para você: WhatsApp pelo GREEN-API (GREEN_API_URL + GREEN_API_ID + GREEN_API_TOKEN + WHATS_MARCUS),
-// pelo CallMeBot (CALLMEBOT_KEY + WHATS_MARCUS) e/ou Telegram (TELEGRAM_TOKEN + TELEGRAM_CHAT).
-// Os dois são opcionais; sem as chaves, nada é enviado e o resto funciona igual.
+// pelo CallMeBot (CALLMEBOT_KEY + WHATS_MARCUS), Telegram (TELEGRAM_TOKEN + TELEGRAM_CHAT)
+// e/ou e-mail pelo Resend (RESEND_API_KEY + EMAIL_MARCUS).
+// Todos são opcionais; sem as chaves, nada é enviado e o resto funciona igual.
 async function avisarWhats(texto: string) {
+  const rk = env("RESEND_API_KEY"), mail = env("EMAIL_MARCUS");
+  if (rk && mail) {
+    const assunto = texto.split("\n")[0].replace(/^💰\s*/, "") + " · " + (texto.split("\n")[1] || "");
+    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111013">${texto.split("\n").map((l) => l.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!))).join("<br>")}</div>`;
+    try {
+      await fetch("https://api.resend.com/emails", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${rk}` },
+        body: JSON.stringify({ from: env("EMAIL_REMETENTE") || "Orçamentos Wildner <onboarding@resend.dev>", to: [mail], subject: assunto.slice(0, 150), text: texto, html }),
+      });
+    } catch (_) { /* aviso é opcional */ }
+  }
   const tg = env("TELEGRAM_TOKEN"), chat = env("TELEGRAM_CHAT");
   if (tg && chat) {
     try { await fetch(`https://api.telegram.org/bot${tg}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text: texto }) }); } catch (_) { /* aviso é opcional */ }
