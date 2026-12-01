@@ -70,6 +70,7 @@
       case 'imagem': return `<div class="campo${larg}"><label for="${id}">${f.label}</label>${v ? `<img class="miniatura" src="${esc(v)}" alt="" loading="lazy" decoding="async">` : ''}<div style="display:flex;gap:8px"><input type="text" ${at} value="${esc(v && v.startsWith('data:') ? '(imagem enviada)' : v)}" placeholder="img/arquivo.webp ou https://…" style="flex:1"><label class="btn btn--sm btn--g">${ic('image')}Enviar<input type="file" accept="image/*" hidden data-upload="${p}"></label></div><span class="dica">${f.dica || 'Imagem horizontal, de preferência 1600 × 1000 px.'}</span></div>`;
       case 'fixo': return `<div class="campo${larg}"><span class="rot">${f.label}</span><div class="fixo num" title="A numeração é automática e não pode ser alterada">${esc(v || '—')}</div>${dica}</div>`;
       case 'pagamentos': {
+        if (ON) return [F('parcelado.entradaPct', 'Entrada (%)', 'numero', { w: 'm2', dica: '0 para não ter entrada.' }), F('avista.desconto', 'Desconto no Pix (%)', 'numero', { w: 'm2', step: 0.5, dica: 'Só pagando tudo de uma vez.' }), F('cartao.parcelas', 'Cartão em até', 'numero', { w: 'm2', dica: 'Vezes, no máximo 12.' })].map(sf => campoHTML(sf, dados, p)).join('') + `<div class="campo"><span class="dica">O cliente escolhe na proposta: só a entrada (e o saldo depois, no Pix, boleto ou cartão) ou tudo de uma vez. Pix e boleto são à vista. As taxas do cartão entram no valor que ele paga.</span></div>`;
         const pg = v || {}; const ordem = WD.ordemPagamento(pg);
         const ativos = ordem.filter(k => pg[k] && pg[k].ativo); const fora = ordem.filter(k => !(pg[k] && pg[k].ativo));
         const extra = { avista: [F('desconto', 'Desconto (%)', 'numero', { w: 'm2' })], parcelado: [F('entradaPct', 'Entrada (%)', 'numero', { w: 'm2' }), F('parcelas', 'Parcelas', 'numero', { w: 'm2' })], cartao: [F('parcelas', 'Até quantas vezes', 'numero', { w: 'm2' })] };
@@ -317,6 +318,10 @@
         F('', 'Formas de pagamento', 'subtitulo'),
         F('pagamento', '', 'pagamentos')
       ] },
+      ...(ON ? [{ id: 'cobranca', titulo: 'Pagamento online', desc: 'Taxas do cartão que o cliente paga', campos: [
+        F('taxasCartao.fixo', 'Taxa fixa por cobrança no cartão', 'dinheiro', { w: 'm3', dica: 'Pix e boleto têm taxa fixa, que você absorve. No cartão, a taxa do Asaas entra no valor que o cliente paga. Confira as taxas da sua conta no Asaas, em Minha conta › Taxas.' }),
+        F('taxasCartao.faixas', 'Taxa por número de parcelas', 'lista', { campos: [F('ate', 'Até quantas vezes', 'numero', { w: 'm3' }), F('pct', 'Taxa (%)', 'numero', { w: 'm3', step: 0.01 })], novo: () => ({ ate: 12, pct: 3.99 }), resumo: (x) => `Até ${x.ate}x · ${String(x.pct).replace('.', ',')}%`, novoRotulo: 'Adicionar faixa' })
+      ] }] : []),
       { id: 'diferenciais', titulo: 'Diferenciais', desc: 'Bloco "Quem somos"', campos: [
         F('diferenciais', '', 'lista', { campos: [F('icone', 'Ícone', 'icone', { w: 'm2' }), F('titulo', 'Título', 'text', { w: 'm4' }), F('texto', 'Texto', 'textarea', { rows: 2 })], novo: () => clone({ icone: 'pen', titulo: '', texto: '' }), resumo: (x, i) => x.titulo || `Diferencial ${i + 1}` })
       ] },
@@ -337,6 +342,8 @@
         F('condicoes', '', 'lista', { dica: 'Atalhos: {suporte}, {hora}, {validade}, {validoAte}.', campos: [F('titulo', 'Título', 'text'), F('texto', 'Texto', 'textarea', { rows: 3 })], novo: () => ({ titulo: '', texto: '' }), resumo: (x, i) => x.titulo || `Condição ${i + 1}` })
       ] },
       { id: 'mensagens', titulo: 'Mensagens de envio', desc: 'WhatsApp, e-mail e cobrança', campos: [
+        F('mensagens.pagamento', 'Mensagem para cobrar a entrada', 'textarea', { rows: 4, ph: MSG_PAD.pagamento, dica: 'Para quem aprovou e ainda não pagou. Em branco usa o texto padrão. Atalhos: {contato}, {empresa}, {numero}, {link}.' }),
+        F('mensagens.saldo', 'Mensagem para cobrar o saldo', 'textarea', { rows: 4, ph: MSG_PAD.saldo, dica: 'Em branco usa o texto padrão. Atalhos: {contato}, {empresa}, {numero}, {falta}, {link}.' }),
         F('mensagens.cobranca', 'Mensagem para cobrar resposta', 'textarea', { rows: 4, dica: 'Usada no botão Cobrar da faixa "Precisa de você". Atalhos: {contato}, {empresa}, {numero}, {link}.' }),
         F('mensagens.whatsapp', 'Mensagem do WhatsApp', 'textarea', { rows: 5, dica: 'Atalhos: {contato}, {empresa}, {numero}, {link}.' }),
         F('mensagens.emailAssunto', 'Assunto do e-mail', 'text'),
@@ -380,7 +387,9 @@
     const f = [];
     lista.forEach(x => {
       if (x.importado) return;
-      if (x.pedidoEm && x.status !== 'aprovado') f.push({ x, p: 0, tipo: 'pedido', txt: `Pediu aprovação ${ha(x.pedidoEm)}` });
+      if (ON && x.pedidoEm && x.status !== 'aprovado' && x.status !== 'recusado') f.push({ x, p: diasDesde(x.pedidoEm) >= 2 ? 0 : 3, tipo: 'pagar', txt: `Aprovou ${ha(x.pedidoEm)} e ainda não pagou` });
+      else if (ON && x.status === 'aprovado' && x.fin && x.fin.situacao === 'pronto') f.push({ x, p: 0, tipo: 'saldo', txt: `Pronto, falta o saldo de R$ ${brl(faltaDe(x), false)}` });
+      else if (x.pedidoEm && x.status !== 'aprovado') f.push({ x, p: 0, tipo: 'pedido', txt: `Pediu aprovação ${ha(x.pedidoEm)}` });
       else if (x.status === 'visualizado' && diasDesde(x.dataStatus) >= 3) f.push({ x, p: 1, tipo: 'cobrar', txt: `Viu a proposta ${ha(x.dataStatus)} e não respondeu` });
       else if (x.status === 'enviado' && diasDesde(x.dataStatus) >= 5) f.push({ x, p: 2, tipo: 'cobrar', txt: `Recebeu ${ha(x.dataStatus)} e ainda não abriu` });
     });
@@ -397,7 +406,7 @@
     const f = filaPendencias();
     if (!f.length) return lista.some(x => x.status !== 'rascunho') ? `<section class="pendencias pendencias--ok" aria-label="Precisa de você"><span class="pd-ic">${ic('check')}</span><p><b>Nada pendente.</b> Ninguém esperando por você agora.</p></section>` : '';
     return `<section class="pendencias" aria-label="Precisa de você"><h2 class="pn-t">Precisa de você <span class="num">${f.length}</span></h2><ul>${f.slice(0, 6).map(({ x, tipo, txt }) => {
-      const cob = tipo === 'cobrar' ? linkCobranca(x) : '';
+      const cob = tipo === 'cobrar' ? linkCobranca(x) : tipo === 'pagar' ? linkPagar(x, 'pagamento') : tipo === 'saldo' ? linkPagar(x, 'saldo') : '';
       return `<li class="pd pd--${tipo}"><a class="pd-cli" href="#/o/${x.id}"><i class="av t--${esc(x.tipo || 'website')}" aria-hidden="true">${esc(iniciais(x.cliente))}</i><span><b>${esc(x.cliente || 'Sem nome')}</b><span>${esc(txt)} · R$ ${brl(x.valor, false)}</span></span></a>
         ${tipo === 'pedido' ? `<a class="btn btn--sm btn--p" href="#/o/${x.id}">${ic('check')}Confirmar</a>` : cob ? `<a class="btn btn--sm btn--g" href="${esc(cob)}" target="_blank" rel="noopener">${ic('whatsapp')}Cobrar</a>` : `<a class="btn btn--sm btn--g" href="#/o/${x.id}">Abrir</a>`}</li>`;
     }).join('')}</ul>${f.length > 6 ? `<p class="pd-mais">E mais ${f.length - 6}.</p>` : ''}</section>`;
@@ -491,7 +500,7 @@
       itens.map(x => `<div class="linha-o" data-id="${x.id}">
         <span class="cli"><i class="av t--${esc(x.tipo || 'website')}" aria-hidden="true">${esc(iniciais(x.cliente))}</i><span><b><a class="linha-link" href="#/o/${x.id}">${esc(x.cliente || 'Sem nome')}</a></b><span>${tagTipo(x.tipo)}${x.importado ? `<span class="tag-imp">Importado</span>` : ''}${x.contato ? `<span class="cli-contato"> · ${esc(x.contato)}</span>` : ''}</span></span></span>
         <span class="col-num num">${esc(x.numero || '—')}</span>
-        <span class="col-status"><span class="status status--${x.status}">${STATUS[x.status] || x.status}</span>${x.pedidoEm && x.status !== 'aprovado' ? `<small class="pediu">${ic('flag')}Pediu aprovação</small>` : `<small class="num" title="${x.dataStatus ? esc(new Date(x.dataStatus).toLocaleString('pt-BR')) : ''}">${x.importado ? fmtData(x.data) : x.dataStatus ? ha(x.dataStatus) : ''}</small>`}</span>
+        <span class="col-status">${statusHTML(x)}${x.pedidoEm && x.status !== 'aprovado' ? `<small class="pediu">${ic('flag')}${ON ? 'Aguardando pagamento' : 'Pediu aprovação'}</small>` : `<small class="num" title="${x.dataStatus ? esc(new Date(x.dataStatus).toLocaleString('pt-BR')) : ''}">${x.importado ? fmtData(x.data) : x.dataStatus ? ha(x.dataStatus) : ''}</small>`}</span>
         <span class="col-valor num">R$ ${brl(x.valor, false)}${x.comissao ? `<small title="Comissão${x.comissaoPara ? ' para ' + esc(x.comissaoPara) : ''}">com. R$ ${brl(x.comissao, false)}</small>` : ''}</span>
         <span class="col-data">${x.entrega ? (() => { const n = WD.diasAte(x.entrega); return `<b class="num${n < 0 ? ' atraso' : n <= 7 ? ' perto' : ''}">${fmtData(x.entrega)}</b><small>${faltam(x.entrega)}</small>`; })() : `<small>${x.importado || x.status === 'aprovado' || x.status === 'recusado' ? '—' : 'após aprovar'}</small>`}</span>
         <span class="acts">${x.importado ? `${x.pdf ? `<a class="icone-btn" href="${esc(x.pdf)}" target="_blank" rel="noopener" title="Abrir PDF original" aria-label="Abrir PDF original">${ic('external')}</a>` : ''}` : `
@@ -559,6 +568,7 @@
   /* Cliente pediu aprovação pela proposta: você confere e confirma aqui */
   function faixaPedido() {
     const el = $('#faixa-pedido'); if (!el || !atual) return;
+    if (ON) { painelFinanceiro(el); return; }
     const ped = atual.escolha && atual.escolha.pedidoEm;
     if (atual.status === 'aprovado') {
       const ap = (atual.escolha && atual.escolha.aprovadoEm) || WD.dataStatus(atual);
@@ -954,6 +964,262 @@
     return o;
   }
 
+  /* ---------- Pagamentos, Clientes e Financeiro ---------- */
+  const ON = !!WD.PAGAMENTO_ONLINE;
+  const NOMES_PARTE = { entrada: 'Entrada', saldo: 'Saldo', total: 'Total' };
+  const NOMES_PG_ST = { pendente: 'Aguardando', pago: 'Pago', vencido: 'Vencido', cancelado: 'Cancelado' };
+  const MSG_PAD = {
+    pagamento: 'Oi, {contato}! Tudo bem? Vi que você aprovou a proposta {numero}. Para confirmar o projeto e começar o prazo, é só pagar a entrada pelo mesmo link, no Pix, no cartão ou no boleto: {link}',
+    saldo: 'Oi, {contato}! Tudo bem? O projeto da {empresa} está pronto! Para eu enviar os arquivos finais, falta só o saldo de {falta}. Você paga pelo mesmo link da proposta: {link}'
+  };
+  const reais = v => 'R$ ' + brl(v);
+  const dataBR = iso => iso ? new Date(iso).toLocaleDateString('pt-BR') : '—';
+  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  /* Status do orçamento com a situação do pagamento, quando houver */
+  function statusHTML(x) {
+    const sit = x.status === 'aprovado' && x.fin && x.fin.situacao;
+    if (sit && sit !== 'aguardando' && WD.NOMES_FIN[sit]) return `<span class="status status--fin-${sit}">${WD.NOMES_FIN[sit]}</span>`;
+    return `<span class="status status--${x.status}">${STATUS[x.status] || x.status}</span>`;
+  }
+  function faltaDe(x) { const f = x.fin || {}; return Math.max(0, Number(f.total || 0) - Number(f.pago || 0)); }
+  /* WhatsApp pedindo o pagamento da entrada (tipo 'pagamento') ou do saldo (tipo 'saldo') */
+  function linkPagar(x, tipo) {
+    let n = String(x.whatsapp || '').replace(/\D/g, ''); if (!n) return '';
+    if (n.length <= 11) n = '55' + n;
+    const modelo = (cfg.mensagens && cfg.mensagens[tipo]) || MSG_PAD[tipo];
+    const txt = modelo.replace(/\{contato\}/g, (x.contato || '').split(' ')[0] || 'tudo bem').replace(/\{empresa\}/g, x.cliente || 'sua empresa').replace(/\{numero\}/g, x.numero || '')
+      .replace(/\{falta\}/g, reais(faltaDe(x))).replace(/\{link\}/g, baseLink() + 'proposta.html?id=' + x.id);
+    return `https://wa.me/${n}?text=${encodeURIComponent(txt)}`;
+  }
+
+  /* Caixa de pagamento no editor: o que foi pago, o que falta e as ações */
+  async function painelFinanceiro(el) {
+    const o = atual;
+    const ped = o.escolha && o.escolha.pedidoEm;
+    let pags = [];
+    try { pags = await WD.store.listarPagamentos(o.id); } catch (e) { console.warn(e); }
+    if (atual !== o) return;
+    if (!ped && o.status !== 'aprovado' && !pags.length) { el.innerHTML = ''; return; }
+    const R = WD.regrasPagamento(o), fin = o.financeiro || {};
+    const pago = pags.filter(p => p.status === 'pago').reduce((t, p) => t + Number(p.valor_base || 0), 0);
+    const falta = Math.max(0, R.total - pago);
+    const sit = pago <= 0 ? 'aguardando' : falta <= 0.01 ? 'quitado' : fin.situacao === 'pronto' ? 'pronto' : 'entrada';
+    /* O aviso do Asaas pode ter chegado depois que este orçamento foi aberto: atualiza antes de salvar por cima */
+    if (Math.abs(pago - Number(fin.pago || 0)) > 0.01 || (pago > 0 && o.status !== 'aprovado')) {
+      WD.recalcularFinanceiro(o, pags, 'cliente');
+      const s = $('#ed-status'); if (s) { s.value = o.status; s.dataset.s = o.status; }
+      mudou();
+    }
+    const titulo = o.status !== 'aprovado' ? `Aprovada pelo cliente em ${dataBR(ped)}, aguardando pagamento` : pago > 0 ? WD.NOMES_FIN[sit] : `Aprovada em ${dataBR((o.escolha || {}).aprovadoEm)}`;
+    const sub = o.status !== 'aprovado' ? 'Ele já pode pagar pelo link da proposta. Se pagar por fora, registre o pagamento aqui.'
+      : sit === 'quitado' ? 'Tudo recebido.' : sit === 'pronto' ? 'Os arquivos finais saem depois que o saldo cair.'
+      : pago > 0 ? `Saldo ${fin.saldoQuando === 'entrega' ? 'combinado para perto da entrega' : 'combinado para logo depois da entrada'}.` : 'Sem pagamento registrado ainda.';
+    const x = Object.assign(WD.resumoOrc(o), { fin: { total: R.total, pago } });
+    const cob = sit === 'aguardando' ? linkPagar(x, 'pagamento') : sit !== 'quitado' ? linkPagar(x, 'saldo') : '';
+    const visiveis = pags.filter(p => p.status !== 'cancelado');
+    el.innerHTML = `<section class="fin-box fin-box--${sit}" aria-label="Pagamento">
+      <div class="fin-cab"><span class="fp-ic">${ic(sit === 'quitado' ? 'check' : 'wallet')}</span><div><b>${esc(titulo)}</b><span>${esc(sub)}</span></div></div>
+      <dl class="fin-nums"><div><dt>Total</dt><dd class="num">${reais(R.total)}</dd></div><div><dt>Recebido</dt><dd class="num">${reais(pago)}</dd></div><div><dt>Falta</dt><dd class="num${falta > 0 ? ' falta' : ''}">${reais(falta)}</dd></div></dl>
+      ${visiveis.length ? `<ul class="fin-pags">${visiveis.map(p => `<li><span><b>${NOMES_PARTE[p.parte] || p.parte}</b> · ${WD.NOMES_FORMA[p.forma] || p.forma}${p.parcelas > 1 ? ` em ${p.parcelas}x` : ''}${p.asaas_id ? '' : ' <em>registrado por você</em>'}</span>
+        <span class="num">${reais(p.valor)}</span><span class="pg-st pg-st--${p.status}">${NOMES_PG_ST[p.status]}${p.status === 'pago' ? ' ' + dataBR(p.pago_em) : ''}</span>
+        ${!p.asaas_id ? `<button type="button" class="icone-btn perigo" title="Apagar este registro" aria-label="Apagar este registro" data-apagar-pg="${p.id}">${ic('trash')}</button>` : '<span></span>'}</li>`).join('')}</ul>` : ''}
+      <div class="fin-acoes">
+        ${falta > 0.01 ? `<button type="button" class="btn btn--sm btn--g" id="fin-registrar">${ic('plus')}Registrar pagamento</button>` : ''}
+        ${sit === 'entrada' ? `<button type="button" class="btn btn--sm btn--g" id="fin-pronto">${ic('flag')}Marcar como pronto</button>` : sit === 'pronto' ? `<button type="button" class="btn btn--sm btn--g" id="fin-pronto">${ic('restore')}Voltar para em andamento</button>` : ''}
+        ${cob ? `<a class="btn btn--sm btn--g" href="${esc(cob)}" target="_blank" rel="noopener">${ic('whatsapp')}${sit === 'aguardando' ? 'Cobrar a entrada' : 'Cobrar o saldo'}</a>` : ''}
+      </div></section>`;
+    const b1 = $('#fin-registrar', el); if (b1) b1.onclick = () => registrarPagamento(pags, falta, pago);
+    const b2 = $('#fin-pronto', el); if (b2) b2.onclick = async () => {
+      const ia = sit === 'entrada';
+      atual.financeiro = Object.assign({}, atual.financeiro, { situacao: ia ? 'pronto' : 'entrada' });
+      if (ia) WD.registrar(atual, 'pronto', 'voce');
+      mudou(); await salvarAgora(); faixaPedido();
+      toast(ia ? 'Marcado como pronto. O cliente vê o aviso do saldo na proposta.' : 'Voltou para em andamento');
+    };
+    $$('[data-apagar-pg]', el).forEach(b => b.onclick = async () => {
+      if (!confirm('Apagar este pagamento registrado por você?')) return;
+      try { await WD.store.excluirPagamento(b.dataset.apagarPg); await recalcular(); toast('Registro apagado'); } catch (e) { erro(e); }
+    });
+  }
+  async function recalcular() {
+    const pags = await WD.store.listarPagamentos(atual.id);
+    WD.recalcularFinanceiro(atual, pags, 'voce');
+    const s = $('#ed-status'); if (s) { s.value = atual.status; s.dataset.s = atual.status; }
+    mudou(); await salvarAgora(); faixaPedido();
+  }
+  function registrarPagamento(pags, falta, pago) {
+    const R = WD.regrasPagamento(atual);
+    const parte = pago > 0 ? 'saldo' : R.temEntrada ? 'entrada' : 'total';
+    const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+    dlg.innerHTML = `<form class="dlg" method="dialog"><h2>Registrar pagamento</h2><p>Para o que o cliente pagou por fora do link (transferência, dinheiro, outro Pix).</p>
+      <div class="dlg-campos">
+        <label class="campo m3"><span class="rot">O que foi pago</span><select name="parte">${(pago > 0 ? ['saldo'] : ['entrada', 'total']).map(k => `<option value="${k}"${k === parte ? ' selected' : ''}>${NOMES_PARTE[k]}</option>`).join('')}</select></label>
+        <label class="campo m3"><span class="rot">Forma</span><select name="forma"><option value="pix">Pix</option><option value="manual">Transferência ou dinheiro</option><option value="cartao">Cartão</option><option value="boleto">Boleto</option></select></label>
+        <label class="campo m3"><span class="rot">Valor recebido</span><div class="prefixo"><span>R$</span><input name="valor" type="number" step="0.01" inputmode="decimal" required value="${(parte === 'entrada' ? R.entrada : falta).toFixed(2)}"></div></label>
+        <label class="campo m3"><span class="rot">Data</span><input name="data" type="date" required value="${hoje}" max="${hoje}"></label>
+      </div>
+      <div class="acoes"><button type="button" class="btn btn--g" data-fechar>Cancelar</button><button class="btn btn--p" data-ok>${ic('check')}Registrar</button></div></form>`;
+    dlg.showModal();
+    const f = dlg.querySelector('form');
+    f.elements.parte.onchange = () => { f.elements.valor.value = (f.elements.parte.value === 'entrada' ? R.entrada : falta).toFixed(2); };
+    dlg.querySelector('[data-fechar]').onclick = () => dlg.close();
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = Number(f.elements.valor.value);
+      if (!(v > 0)) { f.elements.valor.focus(); return; }
+      dlg.close();
+      try {
+        await WD.store.salvarPagamento({ orcamento_id: atual.id, cliente_id: atual.clienteId || null, parte: f.elements.parte.value, forma: f.elements.forma.value, parcelas: 1, valor: v, valor_base: v, liquido: v, status: 'pago', pago_em: new Date(f.elements.data.value + 'T12:00:00-03:00').toISOString() });
+        await recalcular(); toast('Pagamento registrado');
+      } catch (er) { erro(er); }
+    };
+  }
+
+  /* ---------- Clientes (CRM: ficha de cada cliente) ---------- */
+  let buscaCli = '';
+  async function telaClientes() {
+    marcarNav('clientes');
+    tela.innerHTML = `<div class="pagina"><p style="color:var(--texto-3)">Carregando…</p></div>`;
+    let clis = [], pags = [];
+    try { await carregarLista(); [clis, pags] = await Promise.all([WD.store.listarClientes(), WD.store.listarPagamentos()]); } catch (e) { return erro(e); }
+    const orcsDe = c => lista.filter(x => !x.importado && (x.clienteId === c.id || (!x.clienteId && norm(x.cliente) && norm(x.cliente) === norm(c.nome))));
+    const recebidoDe = c => { const ids = orcsDe(c).map(x => x.id); return pags.filter(p => p.status === 'pago' && (p.cliente_id === c.id || ids.includes(p.orcamento_id))).reduce((t, p) => t + Number(p.valor || 0), 0); };
+    const semFicha = [...new Map(lista.filter(x => !x.importado && x.cliente && x.status !== 'rascunho' && !clis.some(c => x.clienteId === c.id || norm(c.nome) === norm(x.cliente))).map(x => [norm(x.cliente), x])).values()];
+    tela.innerHTML = `<div class="pagina">
+      <div class="cab-pag"><div><h1>Clientes</h1><p>A ficha de cada cliente, com as propostas e o que já pagou.</p></div>
+        <div class="acoes">${semFicha.length ? `<button class="btn btn--g" id="cli-importar">${ic('folder')}Criar fichas das propostas <span class="num">(${semFicha.length})</span></button>` : ''}<button class="btn btn--p" id="cli-novo">${ic('plus')}Novo cliente</button></div></div>
+      ${clis.length ? `<div class="filtros-linha"><span></span><input class="busca" type="search" id="cli-busca" placeholder="Buscar cliente ou CPF/CNPJ" aria-label="Buscar cliente" value="${esc(buscaCli)}"></div>` : ''}
+      <div class="lista" id="cli-lista"></div></div>`;
+    const desenhar = () => {
+      const q = norm(buscaCli), qd = buscaCli.replace(/\D/g, '');
+      const itens = clis.filter(c => !q || norm(`${c.nome} ${c.cidade} ${c.email}`).includes(q) || (qd && String(c.documento || '').includes(qd)));
+      const el = $('#cli-lista');
+      if (!clis.length) { el.innerHTML = `<div class="vazio"><h2>Nenhum cliente ainda</h2><p>A ficha é criada sozinha quando um cliente paga pela proposta.${semFicha.length ? ' Você também pode criar as fichas a partir das propostas já enviadas.' : ''}</p></div>`; return; }
+      if (!itens.length) { el.innerHTML = `<div class="vazio">Nenhum cliente com essa busca.</div>`; return; }
+      el.innerHTML = `<div class="linha-c cab"><span>Cliente</span><span>Contato</span><span class="col-n">Propostas</span><span class="col-valor">Recebido</span></div>` + itens.map(c => {
+        const os = orcsDe(c), ap = os.filter(x => x.status === 'aprovado').length;
+        return `<div class="linha-c" data-cli="${c.id}" tabindex="0" role="button" aria-label="Abrir ficha de ${esc(c.nome)}">
+          <span class="cli"><i class="av" aria-hidden="true">${esc(iniciais(c.nome))}</i><span><b>${esc(c.nome)}</b><span>${c.documento ? esc(fmtDoc(c.documento)) : 'Sem CPF/CNPJ'}${c.cidade ? ' · ' + esc(c.cidade) : ''}</span></span></span>
+          <span class="col-contato">${c.whatsapp ? `<span>${esc(fone(c.whatsapp))}</span>` : ''}${c.email ? `<span>${esc(c.email)}</span>` : ''}${!c.whatsapp && !c.email ? '<span>—</span>' : ''}</span>
+          <span class="col-n num">${os.length}${ap ? `<small>${ap} ${ap === 1 ? 'aprovada' : 'aprovadas'}</small>` : ''}</span>
+          <span class="col-valor num">${reais(recebidoDe(c))}</span></div>`;
+      }).join('');
+      $$('[data-cli]', el).forEach(r => { const abrir = () => fichaCliente(clis.find(c => c.id === r.dataset.cli), orcsDe, pags); r.onclick = abrir; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); } }; });
+    };
+    desenhar();
+    const bb = $('#cli-busca'); if (bb) bb.oninput = e => { buscaCli = e.target.value; desenhar(); };
+    $('#cli-novo').onclick = () => fichaCliente(null, orcsDe, pags);
+    const bi = $('#cli-importar'); if (bi) bi.onclick = async () => {
+      bi.disabled = true;
+      try {
+        for (const x of semFicha) {
+          const o = await WD.store.obter(x.id); const c = (o && o.cliente) || {};
+          const novo = await WD.store.salvarCliente({ nome: c.empresa || x.cliente, email: c.email || null, whatsapp: String(c.whatsapp || '').replace(/\D/g, '') || null, cidade: c.cidade || null, notas: c.contato ? 'Contato: ' + c.contato : null });
+          if (o && !o.clienteId) { o.clienteId = novo.id; await WD.store.salvar(o); }
+        }
+        toast(`${semFicha.length} ${semFicha.length === 1 ? 'ficha criada' : 'fichas criadas'}`); telaClientes();
+      } catch (e) { bi.disabled = false; erro(e); }
+    };
+  }
+  function fmtDoc(v) {
+    const d = String(v || '').replace(/\D/g, '');
+    if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+    if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+    return d;
+  }
+  function fichaCliente(c, orcsDe, pags) {
+    const novo = !c; c = c || { nome: '', documento: '', email: '', whatsapp: '', cidade: '', notas: '' };
+    const os = novo ? [] : orcsDe(c);
+    const pagosCli = novo ? [] : pags.filter(p => p.status === 'pago' && (p.cliente_id === c.id || os.some(x => x.id === p.orcamento_id)));
+    dlg.innerHTML = `<form class="dlg dlg--ficha" method="dialog"><h2>${novo ? 'Novo cliente' : esc(c.nome)}</h2>
+      <div class="dlg-campos">
+        <label class="campo"><span class="rot">Nome ou razão social</span><input type="text" name="nome" required value="${esc(c.nome)}"></label>
+        <label class="campo m3"><span class="rot">CPF ou CNPJ</span><input type="text" name="documento" inputmode="numeric" value="${esc(fmtDoc(c.documento))}"></label>
+        <label class="campo m3"><span class="rot">Cidade</span><input type="text" name="cidade" value="${esc(c.cidade || '')}"></label>
+        <label class="campo m3"><span class="rot">WhatsApp</span><input type="text" name="whatsapp" inputmode="tel" value="${esc(fone(c.whatsapp))}"></label>
+        <label class="campo m3"><span class="rot">E-mail</span><input name="email" type="email" value="${esc(c.email || '')}"></label>
+        <label class="campo"><span class="rot">Anotações</span><textarea name="notas" rows="3" placeholder="Como chegou, preferências, datas importantes…">${esc(c.notas || '')}</textarea></label>
+      </div>
+      ${novo ? '' : `<div class="ficha-hist"><h3>Propostas</h3>${os.length ? `<ul>${os.map(x => `<li><a href="#/o/${x.id}" data-ir-orc>${esc(x.numero || 'Sem número')} · ${WD.nomeTipo(x.tipo)}</a>${statusHTML(x)}<span class="num">${reais(x.valor)}</span></li>`).join('')}</ul>` : '<p>Nenhuma proposta ligada a este cliente.</p>'}
+        ${pagosCli.length ? `<h3>Pagamentos</h3><ul>${pagosCli.map(p => `<li><span>${dataBR(p.pago_em)} · ${NOMES_PARTE[p.parte] || p.parte} · ${WD.NOMES_FORMA[p.forma] || p.forma}</span><span class="num">${reais(p.valor)}</span></li>`).join('')}</ul>` : ''}</div>`}
+      <div class="acoes">${novo || os.length ? '' : `<button type="button" class="btn btn--g btn--perigo" data-excluir style="margin-right:auto">${ic('trash')}Excluir</button>`}<button type="button" class="btn btn--g" data-fechar>Cancelar</button><button class="btn btn--p">${ic('check')}Salvar</button></div></form>`;
+    dlg.showModal();
+    const f = dlg.querySelector('form');
+    f.elements.whatsapp.oninput = e => { e.target.value = fone(e.target.value); };
+    dlg.querySelector('[data-fechar]').onclick = () => dlg.close();
+    $$('[data-ir-orc]', dlg).forEach(a => a.onclick = () => dlg.close());
+    const bx = dlg.querySelector('[data-excluir]'); if (bx) bx.onclick = async () => { if (!confirm(`Excluir a ficha de ${c.nome}?`)) return; dlg.close(); try { await WD.store.excluirCliente(c.id); toast('Ficha excluída'); telaClientes(); } catch (e) { erro(e); } };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const nome = f.elements.nome.value.trim(); if (!nome) { f.elements.nome.focus(); return; }
+      const doc = f.elements.documento.value.replace(/\D/g, '');
+      if (doc && doc.length !== 11 && doc.length !== 14) { f.elements.documento.setCustomValidity('CPF tem 11 números e CNPJ tem 14.'); f.elements.documento.reportValidity(); f.elements.documento.oninput = () => f.elements.documento.setCustomValidity(''); return; }
+      dlg.close();
+      try {
+        await WD.store.salvarCliente(Object.assign({}, novo ? {} : c, { nome, documento: doc || null, cidade: f.elements.cidade.value.trim() || null, whatsapp: f.elements.whatsapp.value.replace(/\D/g, '') || null, email: f.elements.email.value.trim() || null, notas: f.elements.notas.value.trim() || null }));
+        toast(novo ? 'Cliente cadastrado' : 'Ficha salva'); telaClientes();
+      } catch (er) { erro(er); }
+    };
+  }
+
+  /* ---------- Financeiro: o que entrou e o que falta receber ---------- */
+  let filtroFin = 'pago';
+  async function telaFinanceiro() {
+    marcarNav('financeiro');
+    tela.innerHTML = `<div class="pagina"><p style="color:var(--texto-3)">Carregando…</p></div>`;
+    let pags = [];
+    try { await carregarLista(); pags = await WD.store.listarPagamentos(); } catch (e) { return erro(e); }
+    const orcDe = id => todos.find(x => x.id === id) || {};
+    const agora = new Date(Date.now() - 3 * 3600e3), mesAt = agora.toISOString().slice(0, 7), anoAt = mesAt.slice(0, 4);
+    const brt = iso => new Date(new Date(iso).getTime() - 3 * 3600e3).toISOString();
+    const pagos = pags.filter(p => p.status === 'pago' && p.pago_em);
+    const soma = (arr, k) => arr.reduce((t, p) => t + Number(p[k] == null ? p.valor : p[k] || 0), 0);
+    const doMes = pagos.filter(p => brt(p.pago_em).slice(0, 7) === mesAt), doAno = pagos.filter(p => brt(p.pago_em).slice(0, 4) === anoAt);
+    const aReceber = lista.filter(x => x.status === 'aprovado' && x.fin && Number(x.fin.pago) > 0 && faltaDe(x) > 0.01).sort((a, b) => (a.fin.situacao === 'pronto' ? -1 : 0) - (b.fin.situacao === 'pronto' ? -1 : 0));
+    const semPagar = lista.filter(x => x.pedidoEm && x.status !== 'aprovado' && x.status !== 'recusado');
+    const pendentes = pags.filter(p => p.status === 'pendente');
+    const nomeMes = agora.toLocaleDateString('pt-BR', { month: 'long', timeZone: 'UTC' });
+    tela.innerHTML = `<div class="pagina">
+      <div class="cab-pag"><div><h1>Financeiro</h1><p>Entradas dos projetos: o que já caiu e o que ainda falta receber.</p></div>
+        <div class="acoes"><button class="btn btn--g" id="fin-csv"${pags.length ? '' : ' disabled'}>${ic('download')}Exportar planilha</button></div></div>
+      <section class="painel-num" aria-label="Resumo"><div class="nums">
+        <div class="met met--verde"><span>Recebido em ${nomeMes}</span><b class="num">R$ ${brl(soma(doMes), false)}</b><small>${doMes.length} ${doMes.length === 1 ? 'pagamento' : 'pagamentos'} · R$ ${brl(soma(doMes, 'liquido'), false)} líquido</small></div>
+        <div class="met"><span>Recebido em ${anoAt}</span><b class="num">R$ ${brl(soma(doAno), false)}</b><small>R$ ${brl(soma(doAno) - soma(doAno, 'liquido'), false)} em taxas</small></div>
+        <div class="met"><span>Saldos a receber</span><b class="num">R$ ${brl(aReceber.reduce((t, x) => t + faltaDe(x), 0), false)}</b><small>${aReceber.length} ${aReceber.length === 1 ? 'projeto em andamento' : 'projetos em andamento'}</small></div>
+        <div class="met met--neutro"><span>Aprovadas sem pagar</span><b class="num">R$ ${brl(semPagar.reduce((t, x) => t + Number(x.valor || 0), 0), false)}</b><small>${semPagar.length} ${semPagar.length === 1 ? 'proposta' : 'propostas'}</small></div>
+      </div></section>
+      ${aReceber.length || semPagar.length ? `<section class="painel-num fin-receber" aria-label="A receber"><h2 class="pn-t">A receber</h2><ul>
+        ${semPagar.map(x => { const cob = linkPagar(x, 'pagamento'); return `<li><a href="#/o/${x.id}"><b>${esc(x.cliente || 'Sem nome')}</b><span>${esc(x.numero || '')} · aprovou ${ha(x.pedidoEm)}, falta a entrada</span></a><span class="status status--visualizado">Aguardando pagamento</span><span class="num">${reais(x.valor)}</span>${cob ? `<a class="btn btn--sm btn--g" href="${esc(cob)}" target="_blank" rel="noopener">${ic('whatsapp')}Cobrar</a>` : '<span></span>'}</li>`; }).join('')}
+        ${aReceber.map(x => { const cob = linkPagar(x, 'saldo'); return `<li><a href="#/o/${x.id}"><b>${esc(x.cliente || 'Sem nome')}</b><span>${esc(x.numero || '')} · saldo ${x.fin.saldoQuando === 'entrega' ? 'perto da entrega' : 'logo após a entrada'}${x.entrega ? `, entrega ${fmtData(x.entrega)}` : ''}</span></a>${statusHTML(x)}<span class="num">${reais(faltaDe(x))}</span>${cob ? `<a class="btn btn--sm btn--g" href="${esc(cob)}" target="_blank" rel="noopener">${ic('whatsapp')}Cobrar</a>` : '<span></span>'}</li>`; }).join('')}
+      </ul></section>` : ''}
+      <div class="filtros-linha"><div class="filtros">${[['pago', 'Recebidos', pagos.length], ['pendente', 'Aguardando', pendentes.length], ['todos', 'Todos', pags.length]].map(([k, n, q]) => `<button class="chip${filtroFin === k ? ' on' : ''}" data-ffin="${k}">${n}<span class="num">${q}</span></button>`).join('')}</div></div>
+      <div class="lista" id="fin-lista"></div></div>`;
+    const desenhar = () => {
+      const itens = pags.filter(p => filtroFin === 'todos' ? true : filtroFin === 'pendente' ? p.status === 'pendente' || p.status === 'vencido' : p.status === 'pago')
+        .sort((a, b) => String(b.pago_em || b.criado_em).localeCompare(String(a.pago_em || a.criado_em)));
+      const el = $('#fin-lista');
+      if (!itens.length) { el.innerHTML = `<div class="vazio"><h2>${pags.length ? 'Nada aqui' : 'Nenhum pagamento ainda'}</h2><p>${pags.length ? 'Nenhum pagamento com esse filtro.' : 'Quando um cliente pagar pela proposta, ou você registrar um pagamento, ele aparece aqui.'}</p></div>`; return; }
+      el.innerHTML = `<div class="linha-f cab"><span>Data</span><span>Cliente</span><span>Pagamento</span><span class="col-valor">Valor</span><span class="col-valor">Líquido</span><span>Status</span></div>` + itens.map(p => {
+        const x = orcDe(p.orcamento_id);
+        return `<a class="linha-f" href="#/o/${p.orcamento_id}"><span class="num">${dataBR(p.pago_em || p.criado_em)}</span>
+          <span class="cli-f"><b>${esc(x.cliente || 'Proposta removida')}</b><small class="num">${esc(x.numero || '')}</small></span>
+          <span>${NOMES_PARTE[p.parte] || p.parte} · ${WD.NOMES_FORMA[p.forma] || p.forma}${p.parcelas > 1 ? ` ${p.parcelas}x` : ''}</span>
+          <span class="col-valor num">${reais(p.valor)}</span><span class="col-valor num">${p.status === 'pago' && p.liquido != null ? reais(p.liquido) : '—'}</span>
+          <span><span class="pg-st pg-st--${p.status}">${NOMES_PG_ST[p.status] || p.status}</span></span></a>`;
+      }).join('');
+    };
+    desenhar();
+    $$('[data-ffin]').forEach(b => b.onclick = () => { filtroFin = b.dataset.ffin; $$('[data-ffin]').forEach(z => z.classList.toggle('on', z === b)); desenhar(); });
+    $('#fin-csv').onclick = () => {
+      const num = v => v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ',');
+      const cel = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+      const linhas = [['Data', 'Cliente', 'Proposta', 'Parte', 'Forma', 'Parcelas', 'Valor', 'Taxa', 'Líquido', 'Status']].concat(
+        pags.slice().sort((a, b) => String(a.pago_em || a.criado_em).localeCompare(String(b.pago_em || b.criado_em))).map(p => { const x = orcDe(p.orcamento_id); return [dataBR(p.pago_em || p.criado_em), x.cliente || '', x.numero || '', NOMES_PARTE[p.parte] || p.parte, WD.NOMES_FORMA[p.forma] || p.forma, p.parcelas, num(p.valor), num(p.taxa), num(p.liquido), NOMES_PG_ST[p.status] || p.status]; }));
+      const csv = '﻿' + linhas.map(l => l.map(cel).join(';')).join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = `financeiro-${mesAt}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    };
+  }
+
   /* ---------- Rotas ---------- */
   function marcarNav(n) { $('#nav').hidden = false; $$('[data-nav]').forEach(a => a.classList.toggle('ativo', a.dataset.nav === n)); }
   async function rota() {
@@ -964,6 +1230,8 @@
     if (h.startsWith('/o/')) return telaEditor(h.slice(3));
     if (h === '/config') return telaConfig();
     if (h === '/lixeira') return telaLixeira();
+    if (h === '/clientes') return telaClientes();
+    if (h === '/financeiro') return telaFinanceiro();
     return telaLista();
   }
 

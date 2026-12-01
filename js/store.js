@@ -78,7 +78,7 @@ window.WD = window.WD || {};
       let cli = (await this.listarClientes()).find(c => c.documento === docu);
       cli = await this.salvarCliente(Object.assign(cli || {}, { nome: b.cliente.nome, documento: docu, email: b.cliente.email, whatsapp: b.cliente.whatsapp }));
       const venc = new Date(Date.now() + (b.forma === 'boleto' ? 3 : 1) * 864e5).toISOString().slice(0, 10);
-      const pg = await this.salvarPagamento({ orcamento_id: id, cliente_id: cli.id, parte: b.parte, forma: b.forma, parcelas, valor, valor_base: valorBase, status: 'pendente', vencimento: venc, link: b.forma === 'pix' ? '' : '#simulacao' });
+      const pg = await this.salvarPagamento({ orcamento_id: id, cliente_id: cli.id, parte: b.parte, forma: b.forma, parcelas, valor, valor_base: valorBase, status: 'pendente', vencimento: venc, link: b.forma === 'pix' ? '' : '#simulacao', asaas_id: 'simulado_' + Date.now() });
       o.clienteId = cli.id;
       o.financeiro = Object.assign({}, o.financeiro, { total: R.total, saldoQuando: b.parte === 'entrada' ? (b.saldoQuando === 'entrega' ? 'entrega' : 'logo') : (o.financeiro || {}).saldoQuando || null });
       await this.salvar(o);
@@ -94,7 +94,7 @@ window.WD = window.WD || {};
     },
     async simularPago(pagId) {
       const all = await this.listarPagamentos(); const p = all.find(x => x.id === pagId); if (!p || p.status !== 'pendente') return;
-      p.status = 'pago'; p.pago_em = new Date().toISOString(); await this.salvarPagamento(p);
+      p.status = 'pago'; p.pago_em = new Date().toISOString(); p.liquido = p.valor; p.taxa = 0; await this.salvarPagamento(p);
       const o = await this.obter(p.orcamento_id);
       WD.recalcularFinanceiro(o, await this.listarPagamentos(p.orcamento_id), 'cliente');
       await this.salvar(o);
