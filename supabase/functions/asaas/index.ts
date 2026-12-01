@@ -251,7 +251,8 @@ async function confirmar(p: any, a: any) {
   await avisarWhats(msg);
 }
 
-// Aviso para você: Telegram (TELEGRAM_TOKEN + TELEGRAM_CHAT) e/ou WhatsApp pelo CallMeBot (CALLMEBOT_KEY + WHATS_MARCUS).
+// Aviso para você: WhatsApp pelo GREEN-API (GREEN_API_URL + GREEN_API_ID + GREEN_API_TOKEN + WHATS_MARCUS),
+// pelo CallMeBot (CALLMEBOT_KEY + WHATS_MARCUS) e/ou Telegram (TELEGRAM_TOKEN + TELEGRAM_CHAT).
 // Os dois são opcionais; sem as chaves, nada é enviado e o resto funciona igual.
 async function avisarWhats(texto: string) {
   const tg = env("TELEGRAM_TOKEN"), chat = env("TELEGRAM_CHAT");
@@ -259,6 +260,11 @@ async function avisarWhats(texto: string) {
     try { await fetch(`https://api.telegram.org/bot${tg}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text: texto }) }); } catch (_) { /* aviso é opcional */ }
   }
   const key = env("CALLMEBOT_KEY"), fone = soDigitos(env("WHATS_MARCUS"));
+  // WhatsApp pelo GREEN-API: um número "robô" conectado por QR Code manda a mensagem para WHATS_MARCUS
+  const gUrl = env("GREEN_API_URL").replace(/\/+$/, ""), gId = env("GREEN_API_ID"), gTok = env("GREEN_API_TOKEN");
+  if (gUrl && gId && gTok && fone) {
+    try { await fetch(`${gUrl}/waInstance${gId}/sendMessage/${gTok}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: `${fone}@c.us`, message: texto }) }); } catch (_) { /* aviso é opcional */ }
+  }
   if (key && fone) {
     try { await fetch(`https://api.callmebot.com/whatsapp.php?phone=${fone}&apikey=${encodeURIComponent(key)}&text=${encodeURIComponent(texto)}`); } catch (_) { /* aviso é opcional */ }
   }
