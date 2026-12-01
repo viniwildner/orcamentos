@@ -515,7 +515,7 @@
         </section>
       </div>`}
       <div class="rodape-lista"><a class="link-lixeira" href="#/lixeira">${ic('trash')}Lixeira<span class="num">${lixeira.length}</span></a>
-        <p>Orçamentos do sistema anterior: <a href="antigo.html">abrir sistema antigo</a> · <button type="button" class="link-btn" id="importar">${ic('folder')}Importar orçamentos antigos</button></p></div></div>`;
+        <p>Orçamentos do sistema anterior: <a href="antigo.html">abrir sistema antigo</a> · <button type="button" class="link-btn" id="importar">${ic('folder')}Importar orçamentos antigos</button></p></div>${versaoHTML()}</div>`;
     desenharLista();
     $('#novo').onclick = escolherTipo;
     $('#importar').onclick = abrirImportar;
@@ -912,6 +912,15 @@
   /* ---------- Configurações ---------- */
   let abertasCfg = new Set(['empresa', 'id-padroes']);
   let modeloCfg = 'website';
+  /* Versão em uso: a data da publicação (vem do ?v= dos arquivos) e o ambiente */
+  function versaoHTML() {
+    const sc = document.querySelector('script[src*="admin.js"]');
+    const v = sc && (sc.getAttribute('src').match(/[?&]v=(\d{12})/) || [])[1];
+    const quando = v ? `${v.slice(6, 8)}/${v.slice(4, 6)}/${v.slice(0, 4)}, ${v.slice(8, 10)}:${v.slice(10, 12)}` : 'desconhecida';
+    const amb = WD.store.modo === 'local' ? 'Modo local' : /nevzjhulmzzwkqbfpcri/.test(WD.SUPABASE_URL || '') ? 'Ambiente de teste' : 'Site oficial';
+    const num = `${WD.VERSAO || '4'}-${v ? v.slice(0, 4) : new Date().getFullYear()}`;
+    return `<p class="versao"><span class="amb amb--${amb === 'Site oficial' ? 'oficial' : 'teste'}">${amb}</span><b>Versão ${num}</b><span>publicada em ${quando}</span></p>`;
+  }
   function telaConfig() {
     marcarNav('config');
     const secoes = secoesConfig(modeloCfg);
@@ -920,7 +929,7 @@
     tela.innerHTML = `<div class="pagina"><div class="cab-pag"><div><h1>Configurações</h1><p>Padrões que entram em todo orçamento novo. Cada orçamento continua editável.</p>
       <div class="seg seg-modelo" role="tablist" aria-label="Modelo">${Object.entries(WD.TIPOS).filter(([, t]) => t.ativo).map(([k, t]) => `<button role="tab" aria-selected="${modeloCfg === k}" class="${modeloCfg === k ? 'on' : ''}" data-modelo="${k}">${tagTipo(k)}${k === 'website' ? '<small> e dados gerais</small>' : ''}</button>`).join('')}</div></div>
       <div class="acoes"><button class="btn btn--g btn--perigo" id="restaurar">Restaurar padrões</button><span class="salvo" id="cfg-salvo" style="align-self:center">Salvo</span></div></div>
-      <div class="cfg"><nav class="cfg-nav" aria-label="Seções das configurações">${secoes.map(s => `<a href="#sec-${s.id}" data-ir="${s.id}">${s.titulo}</a>`).join('')}</nav><div id="cfg-campos"></div></div></div>`;
+      <div class="cfg"><nav class="cfg-nav" aria-label="Seções das configurações">${secoes.map(s => `<a href="#sec-${s.id}" data-ir="${s.id}">${s.titulo}</a>`).join('')}</nav><div id="cfg-campos"></div></div>${versaoHTML()}</div>`;
     const desenhar = () => { $$('#cfg-campos details').forEach(d => d.open ? abertasCfg.add(d.dataset.sec) : abertasCfg.delete(d.dataset.sec)); $('#cfg-campos').innerHTML = secoesHTML(secoes, rascunho, abertasCfg); };
     desenhar();
     $$('[data-modelo]').forEach(b => b.onclick = () => { if (modeloCfg === b.dataset.modelo) return; clearTimeout(timer); salvar().then(() => { modeloCfg = b.dataset.modelo; telaConfig(); }); });

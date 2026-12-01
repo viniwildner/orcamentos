@@ -236,6 +236,8 @@ WD.CONFIG_PADRAO = {
 
 /* Pagamento online pelo Asaas na própria proposta (entrada, saldo, Pix, boleto e cartão) */
 WD.PAGAMENTO_ONLINE = true;
+/* Número da versão do sistema. Sobe a cada entrega: 4.2, 4.3… (o ano entra sozinho) */
+WD.VERSAO = '4.1';
 
 /* Modelo "Website": cria um orçamento novo já preenchido. */
 WD.novoOrcamentoWebsite = function (cfg) {
