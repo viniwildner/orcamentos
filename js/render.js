@@ -370,6 +370,13 @@ window.WD = window.WD || {};
       : aprovado ? `Aprovada${quando(ES.aprovadoEm)}. Agora seguimos com o contrato e a entrada.`
       : pedido ? (ON ? `Você aprovou${quando(ES.pedidoEm)}. Pague a entrada ou o valor total para confirmar o projeto e começar o prazo.` : `Você pediu a aprovação${quando(ES.pedidoEm)}. A gente confirma pelo WhatsApp e envia o contrato.`) : '';
     const ctaPagar = pedido ? 'Ir para o pagamento' : 'Pagar o saldo';
+    // Passos: o que já foi feito fica marcado, o próximo fica em destaque
+    const etapa = ON ? (pagou ? 3 : pedido || aprovado ? 2 : 1) : (aprovado ? 3 : pedido ? 2 : 1);
+    const passo = (n, html) => `<li class="${n < etapa ? 'feito' : n === etapa ? 'atual' : ''}">${n < etapa ? `<i class="ok" aria-hidden="true">${ic('check')}</i>` : ''}<span>${html}</span>${n < etapa ? '<span class="sr-only"> (feito)</span>' : ''}</li>`;
+    const totalAc = ON && pagou
+      ? (quitado ? `<span>Total pago</span><b class="num">R$ ${brl(Number(fin.pago), false)}</b><small>Quitado. Obrigado!</small>`
+        : `<span>Já pago</span><b class="num">R$ ${brl(Number(fin.pago), false)}</b><small>de R$ ${brl(Number(fin.total), false)} · falta R$ ${brl(falta)}</small>`)
+      : `<span>Sua escolha</span><b class="num" data-total-aceite>R$ ${brl(c.final, false)}</b><small data-forma-aceite>${esc(WD.textoForma(c))}</small>`;
     add('aceite', 'Próximos passos', `
     <section class="folha" id="aceite">
       <div class="aceite">
@@ -378,11 +385,11 @@ window.WD = window.WD || {};
           <h2 class="titulo">${tituloAc}</h2>
           ${estadoAc ? `<p class="estado-ap">${ic('check')}<span>${estadoAc}</span></p>` : ''}
           <ol class="passos">${ON ? `
-            <li><span><b>Aprove a proposta</b>Confira o resumo das suas escolhas e confirme. Depois disso, elas ficam travadas.</span></li>
-            <li><span><b>Pague a entrada</b>No Pix, no cartão ou no boleto, aqui mesmo. O projeto começa assim que o pagamento é confirmado.</span></li>` : `
-            <li><span><b>Aprove a proposta</b>Confira o resumo das suas escolhas e confirme. A aprovação segue pelo WhatsApp.</span></li>
-            <li><span><b>Assinatura e entrada</b>Enviamos o contrato digital e o Pix da entrada.</span></li>`}
-            <li><span><b>Reunião de imersão</b>Em até 3 dias úteis marcamos a primeira conversa.</span></li>
+            ${passo(1, '<b>Aprove a proposta</b>Confira o resumo das suas escolhas e confirme. Depois disso, elas ficam travadas.')}
+            ${passo(2, '<b>Pague a entrada</b>No Pix, no cartão ou no boleto, aqui mesmo. O projeto começa assim que o pagamento é confirmado.')}` : `
+            ${passo(1, '<b>Aprove a proposta</b>Confira o resumo das suas escolhas e confirme. A aprovação segue pelo WhatsApp.')}
+            ${passo(2, '<b>Assinatura e entrada</b>Enviamos o contrato digital e o Pix da entrada.')}`}
+            ${passo(3, '<b>Reunião de imersão</b>Em até 3 dias úteis marcamos a primeira conversa.')}
           </ol>
           <div class="contato">
             ${E.telefoneExibicao ? `<a href="https://wa.me/${esc(String(E.whatsapp || '').replace(/\D/g, ''))}" target="_blank" rel="noopener">${ic('whats')}${esc(E.telefoneExibicao)}</a>` : ''}
@@ -391,7 +398,7 @@ window.WD = window.WD || {};
           </div>
         </div>
         <div class="assin">
-          <div class="aceite-total so-tela"><span>Sua escolha</span><b class="num" data-total-aceite>R$ ${brl(c.final, false)}</b><small data-forma-aceite>${esc(WD.textoForma(c))}</small></div>
+          <div class="aceite-total so-tela">${totalAc}</div>
           <div class="ctas so-tela">
             ${aPagar ? `<button class="btn btn--p" type="button" data-pagar>${ctaPagar}</button><a class="btn btn--s" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${ic('whats')}Falar no WhatsApp</a>` : aprovado || pedido ? `<a class="btn btn--p" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${ic('whats')}Falar no WhatsApp</a>` : `<button class="btn btn--p" type="button" data-aprovar>Aprovar proposta</button>
             <a class="btn btn--s" href="${esc(waDuvida)}" target="_blank" rel="noopener">Tirar uma dúvida</a>`}
@@ -409,7 +416,7 @@ window.WD = window.WD || {};
   <div class="topo__meta">Proposta <b class="num">${esc(num)}</b></div>
   ${opts.acoes || ''}
   ${opts.semTema ? '' : WD.botaoTema('btn-icone so-tela')}
-  ${ON && pedido ? `<button class="btn btn--p so-tela" type="button" data-pagar><span>Pagar</span></button>` : aprovado || pedido ? `<a class="btn btn--p so-tela" href="#aceite"><span>${quitado ? 'Quitado' : pagou ? 'Confirmado' : aprovado ? 'Aprovada' : 'Pedido enviado'}</span></a>` : `<button class="btn btn--p so-tela" type="button" data-aprovar><span>Aprovar<span class="so-largo"> proposta</span></span></button>`}
+  ${ON && pedido ? `<button class="btn btn--p so-tela" type="button" data-pagar><span>Pagar</span></button>` : ON && pagou && !quitado ? `<button class="btn btn--p so-tela" type="button" data-pagar><span>Pagar<span class="so-largo"> o</span> saldo</span></button>` : aprovado || pedido ? `<a class="btn btn--s btn--status so-tela" href="#aceite">${ic('check')}<span>${quitado ? 'Quitado' : pagou ? 'Confirmado' : aprovado ? 'Aprovada' : 'Pedido enviado'}</span></a>` : `<button class="btn btn--p so-tela" type="button" data-aprovar><span>Aprovar<span class="so-largo"> proposta</span></span></button>`}
 </div></header>
 <div class="casca">
   <nav class="indice" aria-label="Seções da proposta"><ol>${indice.map(([id, n]) => `<li><a href="#${id}">${n}</a></li>`).join('')}</ol></nav>

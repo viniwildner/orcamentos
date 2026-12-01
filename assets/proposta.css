@@ -655,3 +655,14 @@ html{accent-color:var(--verde);caret-color:var(--verde)}
   .pg-pix{grid-template-columns:1fr;justify-items:center}
   .pg-chip{flex:1 1 100%}
 }
+
+/* Próximos passos: feito e atual */
+.passos li{position:relative}
+.passos li.feito::before{content:'';border-color:transparent}
+.passos li.feito .ok{position:absolute;left:0;top:0;width:32px;height:32px;display:grid;place-items:center;color:var(--verde)}
+.passos li.feito .ok .i{width:30px;height:30px}
+.passos li.feito>span{opacity:.62}
+.passos li.atual::before{border-color:var(--verde);color:var(--verde)}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.btn--status{gap:6px}
+.btn--status .i{width:16px;height:16px;color:var(--verde)}
