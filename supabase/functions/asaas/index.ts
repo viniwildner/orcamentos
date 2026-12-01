@@ -8,11 +8,12 @@
 // Aviso do Asaas (webhook): POST com o cabeçalho "asaas-access-token".
 //
 // Segredos (Edge Functions > Secrets): ASAAS_API_KEY, ASAAS_WEBHOOK_TOKEN,
-// CALLMEBOT_KEY, WHATS_MARCUS e, na produção, ASAAS_URL = https://api.asaas.com/v3
+// SMTP_USUARIO, SMTP_SENHA, EMAIL_MARCUS e, na produção, ASAAS_URL = https://api.asaas.com/v3
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 // Desligue "Verify JWT" desta função: o cliente da proposta não tem login.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { SMTPClient } from "https://deno.land/x/denomailer@1.6.0/mod.ts";
 
 const env = (k: string) => Deno.env.get(k) || "";
 const ASAAS = env("ASAAS_URL") || "https://api-sandbox.asaas.com/v3";
@@ -251,32 +252,24 @@ async function confirmar(p: any, a: any) {
   await avisarWhats(msg);
 }
 
-// Aviso para você: WhatsApp pelo GREEN-API (GREEN_API_URL + GREEN_API_ID + GREEN_API_TOKEN + WHATS_MARCUS),
-// pelo CallMeBot (CALLMEBOT_KEY + WHATS_MARCUS), Telegram (TELEGRAM_TOKEN + TELEGRAM_CHAT)
-// e/ou e-mail pelo Resend (RESEND_API_KEY + EMAIL_MARCUS).
-// Todos são opcionais; sem as chaves, nada é enviado e o resto funciona igual.
+// Aviso para você quando um pagamento cai.
+// E-mail pelo SMTP da Hostinger (seu e-mail do domínio): SMTP_USUARIO + SMTP_SENHA + EMAIL_MARCUS
+//   (SMTP_SERVIDOR é opcional, o padrão é smtp.hostinger.com, porta 465).
+// WhatsApp pelo CallMeBot, se voltar a funcionar: CALLMEBOT_KEY + WHATS_MARCUS.
+// Tudo é opcional: sem as chaves, nada é enviado e o pagamento funciona igual.
 async function avisarWhats(texto: string) {
-  const rk = env("RESEND_API_KEY"), mail = env("EMAIL_MARCUS");
-  if (rk && mail) {
-    const assunto = texto.split("\n")[0].replace(/^💰\s*/, "") + " · " + (texto.split("\n")[1] || "");
-    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111013">${texto.split("\n").map((l) => l.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!))).join("<br>")}</div>`;
+  const usuario = env("SMTP_USUARIO"), senha = env("SMTP_SENHA"), para = env("EMAIL_MARCUS") || usuario;
+  if (usuario && senha && para) {
+    const linhas = texto.split("\n");
+    const assunto = linhas[0].replace(/^💰\s*/, "") + (linhas[1] ? " · " + linhas[1] : "");
+    const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111013">${linhas.map((l) => l.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!))).join("<br>")}</div>`;
     try {
-      await fetch("https://api.resend.com/emails", {
-        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${rk}` },
-        body: JSON.stringify({ from: env("EMAIL_REMETENTE") || "Orçamentos Wildner <onboarding@resend.dev>", to: [mail], subject: assunto.slice(0, 150), text: texto, html }),
-      });
-    } catch (_) { /* aviso é opcional */ }
-  }
-  const tg = env("TELEGRAM_TOKEN"), chat = env("TELEGRAM_CHAT");
-  if (tg && chat) {
-    try { await fetch(`https://api.telegram.org/bot${tg}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text: texto }) }); } catch (_) { /* aviso é opcional */ }
+      const smtp = new SMTPClient({ connection: { hostname: env("SMTP_SERVIDOR") || "smtp.hostinger.com", port: 465, tls: true, auth: { username: usuario, password: senha } } });
+      await smtp.send({ from: `Orçamentos Wildner <${usuario}>`, to: para, subject: assunto.slice(0, 150), content: texto, html });
+      await smtp.close();
+    } catch (e) { console.error("Aviso por e-mail falhou:", e); }
   }
   const key = env("CALLMEBOT_KEY"), fone = soDigitos(env("WHATS_MARCUS"));
-  // WhatsApp pelo GREEN-API: um número "robô" conectado por QR Code manda a mensagem para WHATS_MARCUS
-  const gUrl = env("GREEN_API_URL").replace(/\/+$/, ""), gId = env("GREEN_API_ID"), gTok = env("GREEN_API_TOKEN");
-  if (gUrl && gId && gTok && fone) {
-    try { await fetch(`${gUrl}/waInstance${gId}/sendMessage/${gTok}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chatId: `${fone}@c.us`, message: texto }) }); } catch (_) { /* aviso é opcional */ }
-  }
   if (key && fone) {
     try { await fetch(`https://api.callmebot.com/whatsapp.php?phone=${fone}&apikey=${encodeURIComponent(key)}&text=${encodeURIComponent(texto)}`); } catch (_) { /* aviso é opcional */ }
   }
