@@ -166,8 +166,14 @@ async function situacao(id: string, conferir = true) {
 async function criar(b: any) {
   const { o, cfg, pags } = await carregar(b.id);
   const d = o.dados;
-  if (!(d.escolha?.pedidoEm || o.status === "aprovado")) throw new Erro("Aprove a proposta antes de pagar.");
   if (o.status === "recusado") throw new Erro("Esta proposta não está mais disponível.", 404);
+  if (!(d.escolha?.pedidoEm || o.status === "aprovado")) {
+    // Pedir o pagamento já é aprovar: se o registro da aprovação não chegou, grava aqui e trava as escolhas
+    const agora = new Date().toISOString();
+    d.escolha = Object.assign({}, d.escolha, { pedidoEm: agora });
+    const up = await db.from("orcamentos").update({ dados: d, status: o.status === "enviado" ? "visualizado" : o.status, atualizado_em: agora }).eq("id", o.id);
+    if (up.error) throw up.error;
+  }
   const s = resumo(o, pags);
   const R = s.R;
   const parte = String(b.parte);
