@@ -794,7 +794,7 @@
     const base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
     return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><base href="${base}"><meta name="viewport" content="width=device-width,initial-scale=1">
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Playfair+Display:wght@900&display=swap">
-      <link rel="stylesheet" href="assets/proposta.css?v=${(document.querySelector('link[href*="admin.css"]').getAttribute('href').split('?v=')[1] || Date.now())}"><style>html{scroll-behavior:auto}</style></head><body><div id="app"></div></body></html>`;
+      <link rel="stylesheet" href="assets/proposta.css?v=${(document.querySelector('link[href*="admin.css"]').getAttribute('href').split('?v=')[1] || Date.now())}"><style>html{scroll-behavior:auto}#app button,#app label,#app .opcao,#app .extra,#app a:not([href^="#"]){cursor:default}</style></head><body><div id="app"></div></body></html>`;
   }
   function montarPreview() {
     const f = $('#frame');
@@ -809,6 +809,12 @@
     $$('a[href^="#"]', app).forEach(a => a.addEventListener('click', e => { e.preventDefault(); const t = d.querySelector(a.getAttribute('href')); if (t) d.defaultView.scrollTo({ top: t.offsetTop - 70, behavior: 'smooth' }); }));
     $$('a[target]', app).forEach(a => a.addEventListener('click', e => e.preventDefault()));
     WD.ligarProposta(app, atual, cfg, null);
+    // A prévia é só para ver: escolhas, botões e campos não respondem (os links do menu continuam rolando a página)
+    if (!app.dataset.soVer) {
+      app.dataset.soVer = '1';
+      const bloquear = e => { if (e.type === 'click' && e.target.closest('a[href^="#"]')) return; if (e.target.closest('a, button, input, label, select, textarea, .opcao, .extra, [data-aprovar], [data-pagar]')) { e.preventDefault(); e.stopPropagation(); } };
+      ['click', 'keydown', 'change'].forEach(t => app.addEventListener(t, ev => { if (t === 'keydown' && ev.key !== ' ' && ev.key !== 'Enter') return; bloquear(ev); }, true));
+    }
     d.defaultView.scrollTo(0, y);
   }
   function escalar() {
