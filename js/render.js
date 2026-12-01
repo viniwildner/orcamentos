@@ -136,6 +136,7 @@ window.WD = window.WD || {};
       excluidoEm: o.excluidoEm || null, pedidoEm: (o.escolha && o.escolha.pedidoEm) || null,
       importado: !!imp, pdf: (imp && imp.pdf) || '', data: o.data || '',
       fin: o.financeiro || null, clienteId: o.clienteId || null,
+      comissaoPaga: (o.interno && o.interno.comissaoPaga) || null,
       atualizado_em: o.atualizadoEm || o.data
     };
   };

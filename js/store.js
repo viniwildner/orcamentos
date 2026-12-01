@@ -111,7 +111,9 @@ window.WD = window.WD || {};
     o.financeiro = Object.assign({}, o.financeiro, { total: R.total, pago, situacao: sit, atualizadoEm: new Date().toISOString() });
     if (pago > 0 && o.status !== 'aprovado') {
       o.status = 'aprovado';
-      o.escolha = Object.assign({}, o.escolha, { aprovadoEm: new Date().toISOString() });
+      const p1 = pags.filter(p => p.status === 'pago').sort((a, b) => String(a.pago_em).localeCompare(String(b.pago_em)))[0] || {};
+      const fp = p1.parte === 'total' && p1.forma === 'pix' ? 'avista' : p1.parte === 'total' && p1.forma === 'cartao' ? 'cartao' : 'parcelado';
+      o.escolha = Object.assign({}, o.escolha, { aprovadoEm: new Date().toISOString() }, p1.forma && p1.forma !== 'manual' ? { pagamento: fp } : {});
       WD.registrar(o, 'aprovado', por || 'voce');
     }
     if (sit !== antes && (sit === 'entrada' || sit === 'quitado')) WD.registrar(o, sit, por || 'voce');

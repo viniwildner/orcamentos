@@ -259,7 +259,8 @@ async function confirmar(p: any, a: any) {
   let status = o.status;
   if (status !== "aprovado") {
     status = "aprovado";
-    novo.escolha = { ...d.escolha, aprovadoEm: agora };
+    const formaProp = atual.parte === "total" && atual.forma === "pix" ? "avista" : atual.parte === "total" && atual.forma === "cartao" ? "cartao" : "parcelado";
+    novo.escolha = { ...d.escolha, aprovadoEm: agora, pagamento: formaProp }; // a forma que o cliente realmente usou (a comissão é calculada sobre ela)
     hist.push({ status: "aprovado", em: agora, por: "cliente" });
   }
   hist.push({ status: s.situacao === "quitado" ? "quitado" : "entrada", em: agora, por: "cliente" });

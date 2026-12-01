@@ -712,8 +712,14 @@
           const com = c.final * pct / 100; const on = k === c0.forma;
           return `<div class="com-l${on ? ' on' : ''}"><span>${esc(WD.NOMES_PAG[k])}${on ? (doCliente ? ' <em>escolha do cliente</em>' : ' <em>marcada na proposta</em>') : ''}</span><span class="num">R$ ${brl(c.final)}</span><b class="num">R$ ${brl(com)}</b><span class="num">R$ ${brl(c.final - com)}</span></div>`;
         }).join('');
+        const pg = it.comissaoPaga, valorCom = WD.comissao(atual).valor;
+        const acerto = atual.status !== 'aprovado' ? '' : pg
+          ? `<div class="com-acerto pago"><span>${ic('check')}Comissão paga em <b>${fmtData(pg.em)}</b> · <b class="num">R$ ${brl(pg.valor)}</b></span><button type="button" class="link-btn" id="com-desfazer">Desfazer</button></div>`
+          : `<div class="com-acerto"><span>Comissão de <b class="num">R$ ${brl(valorCom)}</b>${it.comissaoPara ? ' para ' + esc(it.comissaoPara) : ''} ainda não paga.</span><button type="button" class="btn btn--sm btn--g" id="com-pagar">${ic('check')}Marcar como paga</button></div>`;
         cc.innerHTML = `<p class="com-t">${pct}% de comissão${it.comissaoPara ? ' para <b>' + esc(it.comissaoPara) + '</b>' : ''}, calculada sobre o que o cliente paga em cada forma de pagamento (sem mensalidades).</p>
-          <div class="com-l com-h"><span>Forma</span><span>Cliente paga</span><span>Comissão</span><span>Fica para a Wildner</span></div>${linhas}`;
+          <div class="com-l com-h"><span>Forma</span><span>Cliente paga</span><span>Comissão</span><span>Fica para a Wildner</span></div>${linhas}${acerto}`;
+        const bp = $('#com-pagar'); if (bp) bp.onclick = async () => { atual.interno = Object.assign({}, atual.interno, { comissaoPaga: { em: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), valor: Math.round(valorCom * 100) / 100 } }); sujo = true; await salvarAgora(); titulo(); toast('Comissão marcada como paga'); };
+        const bd = $('#com-desfazer'); if (bd) bd.onclick = async () => { atual.interno = Object.assign({}, atual.interno); delete atual.interno.comissaoPaga; sujo = true; await salvarAgora(); titulo(); };
       }
     }
   }
@@ -1189,6 +1195,7 @@
     const aReceber = lista.filter(x => x.status === 'aprovado' && x.fin && Number(x.fin.pago) > 0 && faltaDe(x) > 0.01).sort((a, b) => (a.fin.situacao === 'pronto' ? -1 : 0) - (b.fin.situacao === 'pronto' ? -1 : 0));
     const semPagar = lista.filter(x => x.pedidoEm && x.status !== 'aprovado' && x.status !== 'recusado');
     const pendentes = pags.filter(p => p.status === 'pendente');
+    const comPagar = lista.filter(x => x.status === 'aprovado' && !x.importado && x.comissao > 0 && !x.comissaoPaga);
     const nomeMes = agora.toLocaleDateString('pt-BR', { month: 'long', timeZone: 'UTC' });
     tela.innerHTML = `<div class="pagina">
       <div class="cab-pag"><div><h1>Financeiro</h1><p>Entradas dos projetos: o que já caiu e o que ainda falta receber.</p></div>
@@ -1202,6 +1209,9 @@
       ${aReceber.length || semPagar.length ? `<section class="painel-num fin-receber" aria-label="A receber"><h2 class="pn-t">A receber</h2><ul>
         ${semPagar.map(x => { const cob = linkPagar(x, 'pagamento'); return `<li><a href="#/o/${x.id}"><b>${esc(x.cliente || 'Sem nome')}</b><span>${esc(x.numero || '')} · aprovou ${ha(x.pedidoEm)}, falta a entrada</span></a><span class="status status--visualizado">Aguardando pagamento</span><span class="num">${reais(x.valor)}</span>${cob ? `<a class="btn btn--sm btn--g" href="${esc(cob)}" target="_blank" rel="noopener">${ic('whatsapp')}Cobrar</a>` : '<span></span>'}</li>`; }).join('')}
         ${aReceber.map(x => { const cob = linkPagar(x, 'saldo'); return `<li><a href="#/o/${x.id}"><b>${esc(x.cliente || 'Sem nome')}</b><span>${esc(x.numero || '')} · saldo ${x.fin.saldoQuando === 'entrega' ? 'perto da entrega' : 'logo após a entrada'}${x.entrega ? `, entrega ${fmtData(x.entrega)}` : ''}</span></a>${statusHTML(x)}<span class="num">${reais(faltaDe(x))}</span>${cob ? `<a class="btn btn--sm btn--g" href="${esc(cob)}" target="_blank" rel="noopener">${ic('whatsapp')}Cobrar</a>` : '<span></span>'}</li>`; }).join('')}
+      </ul></section>` : ''}
+      ${comPagar.length ? `<section class="painel-num fin-receber fin-com" aria-label="Comissões a pagar"><h2 class="pn-t">Comissões a pagar <small class="num">R$ ${brl(comPagar.reduce((t, x) => t + x.comissao, 0), false)}</small></h2><ul>
+        ${comPagar.map(x => `<li><a href="#/o/${x.id}"><b>${esc(x.comissaoPara || 'Parceiro')}</b><span>${esc(x.cliente || 'Sem nome')} · ${esc(x.numero || '')}${x.fin ? ` · ${WD.NOMES_FIN[x.fin.situacao] || ''}` : ''}</span></a><span></span><span class="num">${reais(x.comissao)}</span><button type="button" class="btn btn--sm btn--g" data-compaga="${x.id}">${ic('check')}Marcar como paga</button></li>`).join('')}
       </ul></section>` : ''}
       <div class="filtros-linha"><div class="filtros">${[['pago', 'Recebidos', pagos.length], ['pendente', 'Aguardando', pendentes.length], ['todos', 'Todos', pags.length]].map(([k, n, q]) => `<button class="chip${filtroFin === k ? ' on' : ''}" data-ffin="${k}">${n}<span class="num">${q}</span></button>`).join('')}</div></div>
       <div class="lista" id="fin-lista"></div></div>`;
@@ -1220,6 +1230,15 @@
       }).join('');
     };
     desenhar();
+    $$('[data-compaga]').forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const o = await WD.store.obter(b.dataset.compaga); if (!o) return;
+        const x = lista.find(z => z.id === o.id);
+        o.interno = Object.assign({}, o.interno, { comissaoPaga: { em: new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), valor: Math.round(((x && x.comissao) || WD.comissao(o).valor) * 100) / 100 } });
+        await WD.store.salvar(o); toast('Comissão marcada como paga'); telaFinanceiro();
+      } catch (e) { b.disabled = false; erro(e); }
+    });
     $$('[data-ffin]').forEach(b => b.onclick = () => { filtroFin = b.dataset.ffin; $$('[data-ffin]').forEach(z => z.classList.toggle('on', z === b)); desenhar(); });
     $('#fin-csv').onclick = () => {
       const num = v => v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ',');

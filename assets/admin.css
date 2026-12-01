@@ -662,3 +662,11 @@ a.linha-f:hover{background:var(--superficie-2)}
   .fin-pags .pg-st{display:none}
   .dlg-campos .campo.m3{grid-column:span 6}
 }
+
+.com-acerto{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 8px 2px;border-top:1px solid var(--borda)}
+.com-acerto>span{display:inline-flex;align-items:center;gap:6px;line-height:1.4;flex-wrap:wrap}
+.com-acerto.pago>span{color:var(--texto)}
+.com-acerto.pago .i{color:var(--ok)}
+.fin-com .pn-t small{font-size:13px;font-weight:500;color:var(--texto-2);margin-left:6px}
+.fin-com li{grid-template-columns:minmax(0,1fr) 0 110px auto}
+@media (max-width:640px){.fin-com li{grid-template-columns:minmax(0,1fr) auto}.fin-com li>span:empty{display:none}}
