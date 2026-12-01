@@ -13,6 +13,7 @@
 // Desligue "Verify JWT" desta função: o cliente da proposta não tem login.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import nodemailer from "npm:nodemailer@6.9.16";
 
 const env = (k: string) => Deno.env.get(k) || "";
 const ASAAS = env("ASAAS_URL") || "https://api-sandbox.asaas.com/v3";
@@ -90,7 +91,7 @@ async function asaas(metodo: string, caminho: string, corpo?: unknown) {
   return b;
 }
 
-async function clienteAsaas(c: any) {
+async function clienteAsaas(c: any, o: any) {
   const doc = soDigitos(c.documento);
   if (doc.length !== 11 && doc.length !== 14) throw new Erro("Informe um CPF ou CNPJ válido.");
   const nome = String(c.nome || "").trim().slice(0, 120);
@@ -99,8 +100,22 @@ async function clienteAsaas(c: any) {
   const fone = soDigitos(c.whatsapp).replace(/^55(?=\d{10,11}$)/, "");
 
   // Ficha do cliente no seu painel (CRM)
+  // Procura a ficha: pelo CPF/CNPJ, depois pela ficha já ligada à proposta, depois por uma ficha sem documento com o mesmo e-mail ou nome
   let { data: ficha } = await db.from("clientes").select("*").eq("documento", doc).maybeSingle();
+  if (!ficha && o?.dados?.clienteId && UUID.test(o.dados.clienteId)) {
+    const { data: f } = await db.from("clientes").select("*").eq("id", o.dados.clienteId).maybeSingle();
+    if (f && !f.documento) ficha = f;
+  }
   if (!ficha) {
+    const { data: semDoc } = await db.from("clientes").select("*").is("documento", null);
+    const norm = (t: string) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+    const alvos = [norm(o?.dados?.cliente?.empresa), norm(o?.dados?.cliente?.nome), norm(nome)].filter(Boolean);
+    ficha = (semDoc || []).find((f: any) => (email && norm(f.email) === norm(email))) || (semDoc || []).find((f: any) => alvos.includes(norm(f.nome))) || null;
+  }
+  if (ficha && !ficha.documento) {
+    const up = await db.from("clientes").update({ documento: doc, nome: ficha.nome || nome, email: email || ficha.email, whatsapp: fone || ficha.whatsapp, atualizado_em: new Date().toISOString() }).eq("id", ficha.id).select().single();
+    if (up.error) throw up.error; ficha = up.data;
+  } else if (!ficha) {
     const ins = await db.from("clientes").insert({ nome, documento: doc, email, whatsapp: fone, cidade: c.cidade || null }).select().single();
     if (ins.error) throw ins.error; ficha = ins.data;
   } else {
@@ -200,7 +215,8 @@ async function criar(b: any) {
   if (igual) return detalhes(igual);
   await cancelarPendentes(pags);
 
-  const cli = await clienteAsaas(b.cliente || {});
+  const cli = await clienteAsaas(b.cliente || {}, o);
+  if (d.clienteId !== cli.fichaId) { d.clienteId = cli.fichaId; await db.from("orcamentos").update({ dados: d }).eq("id", o.id); }
   const ins = await db.from("pagamentos").insert({ orcamento_id: o.id, cliente_id: cli.fichaId, parte, forma, parcelas, valor, valor_base: valorBase, status: "pendente" }).select().single();
   if (ins.error) throw ins.error;
   const linha = ins.data;
@@ -255,6 +271,29 @@ async function confirmar(p: any, a: any) {
   const msg = `💰 ${parte} ${atual.parte === "entrada" ? "recebida" : "recebido"}!\nProposta ${d.numero || ""} · ${d.cliente?.empresa || ""}\n${brl(Number(atual.valor))} no ${nomes[atual.forma] || atual.forma}.\n` +
     (s.situacao === "quitado" ? "Projeto quitado. ✅" : `Projeto confirmado, o prazo começa agora. Falta ${brl(s.restante)} de saldo` + (novo.financeiro.saldoQuando === "entrega" ? " (o cliente paga perto da entrega)." : "."));
   await avisarWhats(msg);
+  await reciboCliente(atual, o, novo, s, nomes[atual.forma] || atual.forma).catch((e) => console.error("Recibo ao cliente falhou:", e));
+}
+
+// Recibo para o cliente, no e-mail que ele informou na cobrança
+async function reciboCliente(p: any, o: any, d: any, s: any, forma: string) {
+  if (!p.cliente_id || !env("SMTP_SENHA")) return;
+  const { data: c } = await db.from("clientes").select("nome,email").eq("id", p.cliente_id).maybeSingle();
+  const para = String(c?.email || "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(para)) return;
+  const { data: cf } = await db.from("configuracoes").select("dados").eq("id", 1).maybeSingle();
+  const empresa = cf?.dados?.empresa?.nome || "Wildner Design";
+  const parte = p.parte === "entrada" ? "a entrada" : p.parte === "saldo" ? "o saldo" : "o pagamento total";
+  const primeiro = String(d.cliente?.contato || c?.nome || "").trim().split(/\s+/)[0] || "";
+  const linhas = [
+    `Olá${primeiro ? ", " + primeiro : ""}!`,
+    `Recebemos ${parte} da proposta ${d.numero || ""}: ${brl(Number(p.valor))} no ${forma}.`,
+    s.situacao === "quitado" ? "O projeto está quitado. Obrigado!" :
+      `O projeto está confirmado e o prazo começa a contar agora. Falta ${brl(s.restante)} de saldo` + (d.financeiro?.saldoQuando === "entrega" ? ", que você paga perto da entrega." : "."),
+    "Qualquer dúvida, é só responder este e-mail.",
+    empresa,
+  ];
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.6;color:#111013;max-width:560px">${linhas.map((l) => `<p style="margin:0 0 14px">${escHtml(l)}</p>`).join("")}</div>`;
+  await enviarEmail(para, `Pagamento recebido · Proposta ${d.numero || ""}`, linhas.join("\n\n"), html, empresa);
 }
 
 // ---------- E-mail pelo SMTP da Hostinger (seu e-mail do domínio) ----------
@@ -263,10 +302,8 @@ const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<":
 async function enviarEmail(para: string, assunto: string, texto: string, html: string, nome = "Wildner Design") {
   const usuario = env("SMTP_USUARIO"), senha = env("SMTP_SENHA");
   if (!usuario || !senha) throw new Erro("O e-mail de envio ainda não foi configurado no Supabase (SMTP_USUARIO e SMTP_SENHA).");
-  const { SMTPClient } = await import("https://deno.land/x/denomailer@1.6.0/mod.ts");
-  const smtp = new SMTPClient({ connection: { hostname: env("SMTP_SERVIDOR") || "smtp.hostinger.com", port: 465, tls: true, auth: { username: usuario, password: senha } } });
-  try { await smtp.send({ from: `${nome} <${usuario}>`, to: para, replyTo: usuario, subject: assunto.slice(0, 200), content: texto, html }); }
-  finally { await smtp.close().catch(() => {}); }
+  const smtp = nodemailer.createTransport({ host: env("SMTP_SERVIDOR") || "smtp.hostinger.com", port: 465, secure: true, auth: { user: usuario, pass: senha } });
+  await smtp.sendMail({ from: { name: nome, address: usuario }, to: para, replyTo: usuario, subject: assunto.slice(0, 200), text: texto, html: `<!doctype html><html><head><meta charset="utf-8"></head><body>${html}</body></html>`, textEncoding: "base64" });
 }
 
 // Aviso para você quando um pagamento cai: e-mail (EMAIL_MARCUS, ou o próprio SMTP_USUARIO)
