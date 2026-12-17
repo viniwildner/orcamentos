@@ -1,9 +1,12 @@
-// Edge Function "whatsapp": o Claude conversa com os leads no WhatsApp (API oficial pela YCloud).
+// Edge Function "whatsapp": recebe as mensagens do WhatsApp (API oficial pela YCloud) e guarda no pipeline.
+// Quem responde é o Claude do seu plano, nas passadas agendadas: ele lê os leads com wa_pendente,
+// escreve a resposta e envia pela função SQL wa_enviar (supabase/teste/05-whatsapp-envio.sql).
+// Nada aqui chama a API paga do Claude.
 //
 // A YCloud chama esta função (webhook) a cada mensagem:
 //   whatsapp.inbound_message.received  -> o cliente escreveu. Guardo no histórico do lead e, se o lead
 //                                         está em "A enviar", "Abordado" ou "Em conversa" e o Claude não
-//                                         está pausado, o Claude responde e segue o briefing.
+//                                         está pausado, marca wa_pendente para a próxima passada.
 //   whatsapp.echo_message.created /
 //   whatsapp.smb.message.echoes        -> você escreveu pelo app do WhatsApp Business. Guardo no histórico
 //                                         e pauso o Claude naquele cliente (você assumiu a conversa).
@@ -12,17 +15,13 @@
 // Quando o briefing fecha, o lead vai para "Fazer orçamento" e você recebe um e-mail.
 //
 // Segredos (Edge Functions > Secrets):
-//   YCLOUD_API_KEY         chave da API da YCloud (Developers > API Keys)
 //   YCLOUD_WEBHOOK_SECRET  segredo do webhook (aparece ao criar o endpoint na YCloud, começa com whsec_)
-//   WHATSAPP_NUMERO        seu número no formato +5551980199884
-//   ANTHROPIC_API_KEY      chave da API do Claude (platform.claude.com > API Keys)
 //   SMTP_USUARIO, SMTP_SENHA (já existem) e EMAIL_MARCUS (opcional) para os avisos por e-mail
 //   PAINEL_URL (opcional)  padrão https://orcamentos-teste.vercel.app
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
 // Desligue "Verify JWT" desta função: quem chama é a YCloud, conferida pela assinatura.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import Anthropic from "npm:@anthropic-ai/sdk";
 import nodemailer from "npm:nodemailer@6.9.16";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
@@ -30,8 +29,6 @@ declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 const env = (k: string) => Deno.env.get(k) || "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const PAINEL = (env("PAINEL_URL") || "https://orcamentos-teste.vercel.app").replace(/\/$/, "");
-const MODELO = "claude-opus-5-5";
-const ESPERA_MS = 12000; // espera o cliente terminar de mandar várias mensagens seguidas antes de responder
 const ETAPAS_BOT = ["abordar", "abordado", "conversa"];
 const NOME_ETAPA: Record<string, string> = { abordar: "A enviar", abordado: "Abordado", conversa: "Em conversa", orcar: "Fazer orçamento", orcamento: "Orçamento enviado", fechado: "Fechado", perdido: "Perdido" };
 
@@ -136,18 +133,6 @@ function textoDaMensagem(m: any) {
   }
 }
 
-// ---------- Envio pela YCloud ----------
-async function enviarWhats(para: string, texto: string) {
-  const r = await fetch("https://api.ycloud.com/v2/whatsapp/messages/sendDirectly", {
-    method: "POST",
-    headers: { "X-API-Key": env("YCLOUD_API_KEY"), "Content-Type": "application/json" },
-    body: JSON.stringify({ from: env("WHATSAPP_NUMERO"), to: "+" + digitos(para), type: "text", text: { body: texto } }),
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.status === "failed") throw new Error(`YCloud recusou o envio (${r.status}): ${JSON.stringify(j).slice(0, 400)}`);
-  return String(j.wamid || j.id || "");
-}
-
 // ---------- Avisos para você por e-mail ----------
 const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 async function avisar(assunto: string, linhas: string[]) {
@@ -161,148 +146,6 @@ async function avisar(assunto: string, linhas: string[]) {
   } catch (e) { console.error("Aviso por e-mail falhou:", e); }
 }
 
-// ---------- Claude ----------
-const CAMPOS = {
-  negocio: "O que a empresa faz, há quanto tempo, onde atende",
-  dores: "Problemas e incômodos com o site atual ou com a falta dele",
-  objetivo: "O que quer conseguir com o site novo",
-  publico: "Quem são os clientes dela",
-  precisa: "O que o site precisa ter (páginas, catálogo, orçamento online, WhatsApp, blog...)",
-  conteudo: "Se já tem textos, fotos, logo e domínio",
-  referencias: "Sites que gosta ou concorrentes",
-  prazo: "Para quando precisa (só o que o cliente disser; não prometa prazo)",
-  verba: "Se o cliente mencionou quanto pensa investir (nunca pergunte isso diretamente)",
-  decisor: "Quem decide e se há mais alguém envolvido",
-  obs: "Qualquer outra coisa útil para o orçamento",
-};
-
-const SISTEMA = `Você atende no WhatsApp da Wildner Design, agência de design e sites de Porto Alegre do Marcus Vinícius Wildner (mais de 120 clientes, 10 anos). As empresas com quem você fala receberam um e-mail da Wildner com uma prévia gratuita de um site novo para elas, e agora estão respondendo.
-
-Seu trabalho é fazer um briefing curto e simpático, para o Marcus montar a proposta. Você não vende e não negocia: você entende a empresa.
-
-Como escrever:
-- Português do Brasil, tom de conversa de WhatsApp: frases curtas, caloroso, sem formalidade de e-mail. Nada de markdown, títulos ou listas; no máximo um *negrito* raro e um emoji de vez em quando.
-- No máximo 2 perguntas por mensagem, e mensagens de até umas 4 linhas. Comente brevemente o que a pessoa disse antes de perguntar a próxima coisa.
-- Na sua primeira mensagem da conversa, apresente-se como o assistente virtual da Wildner Design, que vai entender o que a empresa precisa para o Marcus preparar a proposta. Se perguntarem se você é robô ou IA, diga a verdade.
-- Se a pessoa mandou áudio, agradeça e peça com gentileza para escrever, porque você não consegue ouvir.
-
-O que levantar (na ordem que a conversa permitir, sem parecer formulário): ${Object.entries(CAMPOS).map(([k, v]) => `${k} = ${v}`).join("; ")}.
-
-Regras firmes:
-- Nunca fale de preço, valores, faixas, descontos, formas de pagamento, prazos de entrega ou condições, nem dê estimativas. Se perguntarem, diga que o Marcus manda tudo isso na proposta, logo depois desse papo, e volte ao briefing.
-- Não prometa funcionalidades, resultados ou datas. Não invente nada sobre a Wildner além do que está aqui.
-- Se a pessoa pedir para falar com o Marcus, quiser ligar, marcar reunião, reclamar, ou o assunto fugir do briefing (cliente antigo, fornecedor, suporte), avise que o Marcus vai responder pessoalmente e use acao "marcus".
-- Se a pessoa disser que não tem interesse, agradeça com educação, sem insistir, e use acao "perdido".
-- Quando já souber pelo menos negocio, dores, objetivo e precisa (e tiver perguntado sobre conteudo e prazo), feche: agradeça, resuma em uma frase o que entendeu e diga que o Marcus vai preparar a proposta e mandar por aqui. Use acao "orcar".
-- Se a pessoa só mandou algo que não pede resposta (um "ok", um emoji, um obrigado depois do fechamento), deixe "resposta" vazia.
-
-Campos da saída:
-- resposta: a próxima mensagem para mandar no WhatsApp (ou vazio).
-- acao: "seguir" (briefing continua), "orcar" (briefing fechado), "marcus" (passar para o Marcus) ou "perdido".
-- briefing: tudo o que já se sabe em cada campo, juntando a conversa inteira; "" quando não se sabe.
-- resumo: uma linha sobre o que o cliente disse por último, para o quadro do Marcus.
-- contexto: 2 a 4 frases sobre a empresa e o que ela precisa, escritas para abrir a proposta (sem preço). "" se ainda é cedo.`;
-
-const ESQUEMA = {
-  type: "object",
-  additionalProperties: false,
-  required: ["resposta", "acao", "briefing", "resumo", "contexto"],
-  properties: {
-    resposta: { type: "string" },
-    acao: { type: "string", enum: ["seguir", "orcar", "marcus", "perdido"] },
-    briefing: { type: "object", additionalProperties: false, required: Object.keys(CAMPOS), properties: Object.fromEntries(Object.keys(CAMPOS).map((k) => [k, { type: "string" }])) },
-    resumo: { type: "string" },
-    contexto: { type: "string" },
-  },
-};
-
-type Saida = { resposta: string; acao: "seguir" | "orcar" | "marcus" | "perdido"; briefing: Record<string, string>; resumo: string; contexto: string };
-
-const QUEM: Record<string, string> = { cliente: "Cliente", claude: "Você (assistente)", marcus: "Marcus", voce: "Marcus" };
-
-function transcricao(l: any) {
-  return (l.historico || [])
-    .filter((h: any) => h.texto && ["whatsapp", "resposta", "abordagem", "followup", "briefing"].includes(h.tipo))
-    .slice(-50)
-    .map((h: any) => `[${String(h.em || "").slice(0, 16).replace("T", " ")}] ${h.tipo === "abordagem" ? "E-mail de abordagem da Wildner" : h.tipo === "followup" ? "Follow-up por e-mail da Wildner" : (QUEM[h.por] || h.por || "?")}${h.tipo === "resposta" ? " (por e-mail)" : ""}: ${String(h.texto).slice(0, 2000)}`)
-    .join("\n");
-}
-
-async function perguntarAoClaude(l: any): Promise<Saida | null> {
-  const dados = [
-    `Empresa: ${l.empresa || "?"}`, l.contato && `Contato: ${l.contato}`, l.segmento && `Segmento: ${l.segmento}`, l.cidade && `Cidade: ${l.cidade}`,
-    l.site && `Site atual: ${l.site}`, l.problema && `Problema que vimos no site atual: ${l.problema}`, l.previa && `Prévia enviada: ${l.previa}`,
-    l.briefing && Object.keys(l.briefing).length && `Briefing até agora: ${JSON.stringify(l.briefing)}`,
-  ].filter(Boolean).join("\n");
-  const client = new Anthropic({ apiKey: env("ANTHROPIC_API_KEY") });
-  try {
-    // deno-lint-ignore no-explicit-any
-    const r: any = await client.beta.messages.create({
-      model: MODELO,
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      cache_control: { type: "ephemeral" },
-      system: SISTEMA,
-      output_config: { effort: "low", format: { type: "json_schema", schema: ESQUEMA } },
-      messages: [{ role: "user", content: `Dados do lead:\n${dados}\n\nConversa até agora (a última linha é a mais recente):\n${transcricao(l)}\n\nEscreva a próxima mensagem para o cliente.` }],
-    // deno-lint-ignore no-explicit-any
-    } as any);
-    if (r.stop_reason === "refusal") { console.error("Claude recusou:", r.stop_details); return null; }
-    const texto = (r.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
-    return JSON.parse(texto) as Saida;
-  } catch (e) {
-    if (e instanceof Anthropic.APIError) console.error(`Claude falhou (${e.status}):`, e.message);
-    else console.error("Resposta do Claude ilegível:", e);
-    return null;
-  }
-}
-
-async function responder(id: string) {
-  const l = await lerLead(id);
-  if (l.bot_pausado || !ETAPAS_BOT.includes(l.etapa) || !digitos(l.whatsapp)) return;
-  const s = await perguntarAoClaude(l);
-  if (!s) {
-    await atualizar(id, { proximo: "O Claude não conseguiu responder no WhatsApp: responda você" });
-    await avisar(`WhatsApp: responda ${l.empresa}`, [`${l.empresa} escreveu no WhatsApp e o Claude não conseguiu responder.`, "Responda pelo app: o Claude fica pausado nessa conversa quando você escreve."]);
-    return;
-  }
-  const resposta = s.resposta.trim();
-  if (resposta) {
-    try {
-      const wamid = await enviarWhats(l.whatsapp, resposta);
-      await anotar(id, { id: wamid || undefined, tipo: "whatsapp", por: "claude", texto: resposta });
-    } catch (e) {
-      console.error(e);
-      await atualizar(id, { rascunho: resposta, proximo: "O envio pelo WhatsApp falhou: a resposta está pronta para você mandar" });
-      await avisar(`WhatsApp: envio falhou para ${l.empresa}`, [`Não consegui mandar a resposta para ${l.empresa}. Ela ficou pronta na ficha do lead para você enviar.`, String(e).slice(0, 300)]);
-      return;
-    }
-  }
-  const briefing: Record<string, string> = { ...(l.briefing || {}) };
-  for (const [k, v] of Object.entries(s.briefing || {})) if (String(v || "").trim()) briefing[k] = String(v).trim();
-  if (s.contexto?.trim()) briefing.contexto = s.contexto.trim();
-  const base = { briefing, resumo: s.resumo?.trim() || l.resumo, rascunho: null };
-
-  if (s.acao === "orcar") {
-    await mudarEtapa(l, "orcar", { ...base, briefing_em: agora(), proximo: "Briefing pronto: fazer o orçamento" });
-    await anotar(id, { tipo: "briefing", por: "claude", texto: "Briefing fechado no WhatsApp" });
-    await avisar(`Briefing pronto: ${l.empresa}`, [
-      `Fechei o briefing com ${l.empresa} no WhatsApp. O lead está em "Fazer orçamento".`, "",
-      ...Object.keys(CAMPOS).filter((k) => briefing[k]).map((k) => `${k}: ${briefing[k]}`),
-      ...(briefing.contexto ? ["", briefing.contexto] : []),
-    ]);
-  } else if (s.acao === "marcus") {
-    await atualizar(id, { ...base, bot_pausado: true, proximo: "O cliente quer falar com você: responda pelo WhatsApp" });
-    await anotar(id, { tipo: "nota", por: "claude", texto: "Claude pausado: o cliente precisa de você" });
-    await avisar(`WhatsApp: ${l.empresa} quer falar com você`, [`${l.empresa}: ${s.resumo || "pediu para falar com você"}.`, "Eu pausei nessa conversa. Responda pelo app do WhatsApp."]);
-  } else if (s.acao === "perdido") {
-    await mudarEtapa(l, "perdido", { ...base, motivo_perda: s.resumo || "Disse que não tem interesse", proximo: null });
-  } else {
-    await atualizar(id, { ...base, proximo: "Claude conduzindo o briefing no WhatsApp" });
-  }
-}
-
 // ---------- Eventos ----------
 async function mensagemDoCliente(m: any) {
   const texto = textoDaMensagem(m);
@@ -314,17 +157,14 @@ async function mensagemDoCliente(m: any) {
   const l = await lerLead(lead.id);
   await atualizar(l.id, { wa_ultima: quando, respondeu_em: l.respondeu_em || agora(), resumo: texto.slice(0, 280) });
   if (["abordar", "abordado"].includes(l.etapa)) await mudarEtapa(l, "conversa");
-  if (novo) await avisar(`WhatsApp: novo contato citando a prévia`, [`Alguém escreveu citando a prévia e não achei a empresa no pipeline. Criei o lead "${l.empresa}" e o Claude vai conduzir o briefing.`, `Mensagem: ${texto}`]);
+  if (novo) await avisar(`WhatsApp: novo contato citando a prévia`, [`Alguém escreveu citando a prévia e não achei a empresa no pipeline. Criei o lead "${l.empresa}"; o Claude responde na próxima passada.`, `Mensagem: ${texto}`]);
   if (l.bot_pausado) return;
   if (!ETAPAS_BOT.includes(l.etapa)) {
     await atualizar(l.id, { proximo: "O cliente escreveu no WhatsApp: responda você" });
     await avisar(`WhatsApp: ${l.empresa} escreveu`, [`${l.empresa} (${NOME_ETAPA[l.etapa]}) escreveu no WhatsApp:`, texto, "", "Nessa etapa quem responde é você."]);
     return;
   }
-  await dorme(ESPERA_MS);
-  const depois = await lerLead(l.id);
-  if (depois.wa_ultima && new Date(depois.wa_ultima) > new Date(quando)) return; // chegou outra mensagem: ela responde tudo junto
-  await responder(l.id);
+  await atualizar(l.id, { wa_pendente: true, proximo: "Mensagem nova no WhatsApp: o Claude responde na próxima passada" });
 }
 
 async function mensagemSua(m: any) {
@@ -333,10 +173,11 @@ async function mensagemSua(m: any) {
   const { lead } = await acharLead(m.to, "", "");
   if (!lead) return;
   const l = await lerLead(lead.id);
-  if ((l.historico || []).some((h: any) => h.id && h.id === m.wamid)) return; // foi o Claude que mandou
+  // Foi o Claude que mandou (mesmo id, ou mesmo texto nas últimas mensagens dele)?
+  if ((l.historico || []).some((h: any) => (h.id && h.id === m.wamid) || (h.por === "claude" && h.tipo === "whatsapp" && h.texto === texto && Date.now() - new Date(h.em).getTime() < 3600e3))) return;
   await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: "whatsapp", por: "marcus", texto });
   if (!l.bot_pausado && ETAPAS_BOT.includes(l.etapa)) {
-    await atualizar(l.id, { bot_pausado: true, rascunho: null, proximo: "Você assumiu a conversa no WhatsApp" });
+    await atualizar(l.id, { bot_pausado: true, wa_pendente: false, rascunho: null, proximo: "Você assumiu a conversa no WhatsApp" });
     await anotar(l.id, { tipo: "nota", por: "claude", texto: "Claude pausado: você escreveu pelo app" });
   }
 }
