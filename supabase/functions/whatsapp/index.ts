@@ -1,21 +1,22 @@
-// Edge Function "whatsapp": recebe as mensagens do WhatsApp (API oficial pela YCloud) e guarda no pipeline.
-// Quem responde é o Claude do seu plano, nas passadas agendadas: ele lê os leads com wa_pendente,
-// escreve a resposta e envia pela função SQL wa_enviar (supabase/teste/05-whatsapp-envio.sql).
-// Nada aqui chama a API paga do Claude.
+// Edge Function "whatsapp": o assistente (Gemini, plano grátis) conversa com os leads no WhatsApp (API oficial pela YCloud).
 //
 // A YCloud chama esta função (webhook) a cada mensagem:
 //   whatsapp.inbound_message.received  -> o cliente escreveu. Guardo no histórico do lead e, se o lead
-//                                         está em "A enviar", "Abordado" ou "Em conversa" e o Claude não
-//                                         está pausado, marca wa_pendente para a próxima passada.
+//                                         está em "A enviar", "Abordado" ou "Em conversa" e o assistente não
+//                                         está pausado, o assistente responde e segue o briefing.
 //   whatsapp.echo_message.created /
 //   whatsapp.smb.message.echoes        -> você escreveu pelo app do WhatsApp Business. Guardo no histórico
-//                                         e pauso o Claude naquele cliente (você assumiu a conversa).
+//                                         e pauso o assistente naquele cliente (você assumiu a conversa).
 //
-// O Claude nunca fala de preço, prazo, desconto ou condições: isso fica com você, na proposta.
+// O assistente nunca fala de preço, prazo, desconto ou condições: isso fica com você, na proposta.
 // Quando o briefing fecha, o lead vai para "Fazer orçamento" e você recebe um e-mail.
 //
 // Segredos (Edge Functions > Secrets):
+//   YCLOUD_API_KEY         chave da API da YCloud (Developers > API Keys)
 //   YCLOUD_WEBHOOK_SECRET  segredo do webhook (aparece ao criar o endpoint na YCloud, começa com whsec_)
+//   WHATSAPP_NUMERO        seu número no formato +5551980199884
+//   GEMINI_API_KEY         chave grátis do Gemini (aistudio.google.com > Get API key)
+//   GEMINI_MODELO (opcional) padrão gemini-3.8-flash; se falhar, tenta gemini-3.6-flash
 //   SMTP_USUARIO, SMTP_SENHA (já existem) e EMAIL_MARCUS (opcional) para os avisos por e-mail
 //   PAINEL_URL (opcional)  padrão https://orcamentos-teste.vercel.app
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
@@ -29,6 +30,8 @@ declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 const env = (k: string) => Deno.env.get(k) || "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const PAINEL = (env("PAINEL_URL") || "https://orcamentos-teste.vercel.app").replace(/\/$/, "");
+const MODELOS = [env("GEMINI_MODELO") || "gemini-3.8-flash", "gemini-3.6-flash"];
+const ESPERA_MS = 12000; // espera o cliente terminar de mandar várias mensagens seguidas antes de responder
 const ETAPAS_BOT = ["abordar", "abordado", "conversa"];
 const NOME_ETAPA: Record<string, string> = { abordar: "A enviar", abordado: "Abordado", conversa: "Em conversa", orcar: "Fazer orçamento", orcamento: "Orçamento enviado", fechado: "Fechado", perdido: "Perdido" };
 
@@ -133,6 +136,18 @@ function textoDaMensagem(m: any) {
   }
 }
 
+// ---------- Envio pela YCloud ----------
+async function enviarWhats(para: string, texto: string) {
+  const r = await fetch("https://api.ycloud.com/v2/whatsapp/messages/sendDirectly", {
+    method: "POST",
+    headers: { "X-API-Key": env("YCLOUD_API_KEY"), "Content-Type": "application/json" },
+    body: JSON.stringify({ from: env("WHATSAPP_NUMERO"), to: "+" + digitos(para), type: "text", text: { body: texto } }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.status === "failed") throw new Error(`YCloud recusou o envio (${r.status}): ${JSON.stringify(j).slice(0, 400)}`);
+  return String(j.wamid || j.id || "");
+}
+
 // ---------- Avisos para você por e-mail ----------
 const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 async function avisar(assunto: string, linhas: string[]) {
@@ -146,6 +161,149 @@ async function avisar(assunto: string, linhas: string[]) {
   } catch (e) { console.error("Aviso por e-mail falhou:", e); }
 }
 
+// ---------- Gemini ----------
+const CAMPOS = {
+  negocio: "O que a empresa faz, há quanto tempo, onde atende",
+  dores: "Problemas e incômodos com o site atual ou com a falta dele",
+  objetivo: "O que quer conseguir com o site novo",
+  publico: "Quem são os clientes dela",
+  precisa: "O que o site precisa ter (páginas, catálogo, orçamento online, WhatsApp, blog...)",
+  conteudo: "Se já tem textos, fotos, logo e domínio",
+  referencias: "Sites que gosta ou concorrentes",
+  prazo: "Para quando precisa (só o que o cliente disser; não prometa prazo)",
+  verba: "Se o cliente mencionou quanto pensa investir (nunca pergunte isso diretamente)",
+  decisor: "Quem decide e se há mais alguém envolvido",
+  obs: "Qualquer outra coisa útil para o orçamento",
+};
+
+const SISTEMA = `Você atende no WhatsApp da Wildner Design, agência de design e sites de Porto Alegre do Marcus Vinícius Wildner (mais de 120 clientes, 10 anos). As empresas com quem você fala receberam um e-mail da Wildner com uma prévia gratuita de um site novo para elas, e agora estão respondendo.
+
+Seu trabalho é fazer um briefing curto e simpático, para o Marcus montar a proposta. Você não vende e não negocia: você entende a empresa.
+
+Como escrever:
+- Português do Brasil, tom de conversa de WhatsApp: frases curtas, caloroso, sem formalidade de e-mail. Nada de markdown, títulos ou listas; no máximo um *negrito* raro e um emoji de vez em quando.
+- No máximo 2 perguntas por mensagem, e mensagens de até umas 4 linhas. Comente brevemente o que a pessoa disse antes de perguntar a próxima coisa.
+- Na sua primeira mensagem da conversa, apresente-se como o assistente virtual da Wildner Design, que vai entender o que a empresa precisa para o Marcus preparar a proposta. Se perguntarem se você é robô ou IA, diga a verdade.
+- Se a pessoa mandou áudio, agradeça e peça com gentileza para escrever, porque você não consegue ouvir.
+
+O que levantar (na ordem que a conversa permitir, sem parecer formulário): ${Object.entries(CAMPOS).map(([k, v]) => `${k} = ${v}`).join("; ")}.
+
+Regras firmes:
+- Nunca fale de preço, valores, faixas, descontos, formas de pagamento, prazos de entrega ou condições, nem dê estimativas. Se perguntarem, diga que o Marcus manda tudo isso na proposta, logo depois desse papo, e volte ao briefing.
+- Não prometa funcionalidades, resultados ou datas. Não invente nada sobre a Wildner além do que está aqui.
+- Se a pessoa pedir para falar com o Marcus, quiser ligar, marcar reunião, reclamar, ou o assunto fugir do briefing (cliente antigo, fornecedor, suporte), avise que o Marcus vai responder pessoalmente e use acao "marcus".
+- Se a pessoa disser que não tem interesse, agradeça com educação, sem insistir, e use acao "perdido".
+- Quando já souber pelo menos negocio, dores, objetivo e precisa (e tiver perguntado sobre conteudo e prazo), feche: agradeça, resuma em uma frase o que entendeu e diga que o Marcus vai preparar a proposta e mandar por aqui. Use acao "orcar".
+- Se a pessoa só mandou algo que não pede resposta (um "ok", um emoji, um obrigado depois do fechamento), deixe "resposta" vazia.
+
+Campos da saída:
+- resposta: a próxima mensagem para mandar no WhatsApp (ou vazio).
+- acao: "seguir" (briefing continua), "orcar" (briefing fechado), "marcus" (passar para o Marcus) ou "perdido".
+- briefing: tudo o que já se sabe em cada campo, juntando a conversa inteira; "" quando não se sabe.
+- resumo: uma linha sobre o que o cliente disse por último, para o quadro do Marcus.
+- contexto: 2 a 4 frases sobre a empresa e o que ela precisa, escritas para abrir a proposta (sem preço). "" se ainda é cedo.`;
+
+const ESQUEMA = {
+  type: "OBJECT",
+  required: ["resposta", "acao", "briefing", "resumo", "contexto"],
+  propertyOrdering: ["resposta", "acao", "briefing", "resumo", "contexto"],
+  properties: {
+    resposta: { type: "STRING" },
+    acao: { type: "STRING", enum: ["seguir", "orcar", "marcus", "perdido"] },
+    briefing: { type: "OBJECT", required: Object.keys(CAMPOS), properties: Object.fromEntries(Object.keys(CAMPOS).map((k) => [k, { type: "STRING" }])) },
+    resumo: { type: "STRING" },
+    contexto: { type: "STRING" },
+  },
+};
+
+type Saida = { resposta: string; acao: "seguir" | "orcar" | "marcus" | "perdido"; briefing: Record<string, string>; resumo: string; contexto: string };
+
+const QUEM: Record<string, string> = { cliente: "Cliente", claude: "Você (assistente)", marcus: "Marcus", voce: "Marcus" };
+
+function transcricao(l: any) {
+  return (l.historico || [])
+    .filter((h: any) => h.texto && ["whatsapp", "resposta", "abordagem", "followup", "briefing"].includes(h.tipo))
+    .slice(-50)
+    .map((h: any) => `[${String(h.em || "").slice(0, 16).replace("T", " ")}] ${h.tipo === "abordagem" ? "E-mail de abordagem da Wildner" : h.tipo === "followup" ? "Follow-up por e-mail da Wildner" : (QUEM[h.por] || h.por || "?")}${h.tipo === "resposta" ? " (por e-mail)" : ""}: ${String(h.texto).slice(0, 2000)}`)
+    .join("\n");
+}
+
+async function perguntarAoGemini(l: any): Promise<Saida | null> {
+  const dados = [
+    `Empresa: ${l.empresa || "?"}`, l.contato && `Contato: ${l.contato}`, l.segmento && `Segmento: ${l.segmento}`, l.cidade && `Cidade: ${l.cidade}`,
+    l.site && `Site atual: ${l.site}`, l.problema && `Problema que vimos no site atual: ${l.problema}`, l.previa && `Prévia enviada: ${l.previa}`,
+    l.briefing && Object.keys(l.briefing).length && `Briefing até agora: ${JSON.stringify(l.briefing)}`,
+  ].filter(Boolean).join("\n");
+  const corpo = {
+    systemInstruction: { parts: [{ text: SISTEMA }] },
+    contents: [{ role: "user", parts: [{ text: `Dados do lead:\n${dados}\n\nConversa até agora (a última linha é a mais recente):\n${transcricao(l)}\n\nEscreva a próxima mensagem para o cliente.` }] }],
+    generationConfig: { responseMimeType: "application/json", responseSchema: ESQUEMA, temperature: 0.6 },
+  };
+  for (const modelo of MODELOS) {
+    try {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
+        method: "POST",
+        headers: { "x-goog-api-key": env("GEMINI_API_KEY"), "Content-Type": "application/json" },
+        body: JSON.stringify(corpo),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { console.error(`Gemini ${modelo} falhou (${r.status}):`, JSON.stringify(j).slice(0, 500)); continue; }
+      const texto = (j.candidates?.[0]?.content?.parts || []).map((p: any) => p.text || "").join("");
+      if (!texto) { console.error(`Gemini ${modelo} sem texto:`, j.candidates?.[0]?.finishReason, j.promptFeedback); continue; }
+      const s = JSON.parse(texto) as Saida;
+      if (typeof s.resposta !== "string" || !["seguir", "orcar", "marcus", "perdido"].includes(s.acao)) throw new Error("JSON fora do formato");
+      return s;
+    } catch (e) { console.error(`Gemini ${modelo}:`, e); }
+  }
+  return null;
+}
+
+async function responder(id: string) {
+  const l = await lerLead(id);
+  if (l.bot_pausado || !ETAPAS_BOT.includes(l.etapa) || !digitos(l.whatsapp)) return;
+  const s = await perguntarAoGemini(l);
+  if (!s) {
+    // Gemini fora do ar ou no limite: fica marcado, e a tarefa agendada (ou você) responde depois.
+    await atualizar(id, { wa_pendente: true, proximo: "O Gemini não respondeu: o Claude responde na próxima passada, ou responda você pelo app" });
+    return;
+  }
+  const resposta = s.resposta.trim();
+  if (resposta) {
+    try {
+      const wamid = await enviarWhats(l.whatsapp, resposta);
+      await anotar(id, { id: wamid || undefined, tipo: "whatsapp", por: "claude", texto: resposta });
+      await atualizar(id, { wa_pendente: false });
+    } catch (e) {
+      console.error(e);
+      await atualizar(id, { rascunho: resposta, proximo: "O envio pelo WhatsApp falhou: a resposta está pronta para você mandar" });
+      await avisar(`WhatsApp: envio falhou para ${l.empresa}`, [`Não consegui mandar a resposta para ${l.empresa}. Ela ficou pronta na ficha do lead para você enviar.`, String(e).slice(0, 300)]);
+      return;
+    }
+  }
+  const briefing: Record<string, string> = { ...(l.briefing || {}) };
+  for (const [k, v] of Object.entries(s.briefing || {})) if (String(v || "").trim()) briefing[k] = String(v).trim();
+  if (s.contexto?.trim()) briefing.contexto = s.contexto.trim();
+  const base = { briefing, resumo: s.resumo?.trim() || l.resumo, rascunho: null };
+
+  if (s.acao === "orcar") {
+    await mudarEtapa(l, "orcar", { ...base, briefing_em: agora(), proximo: "Briefing pronto: fazer o orçamento" });
+    await anotar(id, { tipo: "briefing", por: "claude", texto: "Briefing fechado no WhatsApp" });
+    await avisar(`Briefing pronto: ${l.empresa}`, [
+      `Fechei o briefing com ${l.empresa} no WhatsApp. O lead está em "Fazer orçamento".`, "",
+      ...Object.keys(CAMPOS).filter((k) => briefing[k]).map((k) => `${k}: ${briefing[k]}`),
+      ...(briefing.contexto ? ["", briefing.contexto] : []),
+    ]);
+  } else if (s.acao === "marcus") {
+    await atualizar(id, { ...base, bot_pausado: true, proximo: "O cliente quer falar com você: responda pelo WhatsApp" });
+    await anotar(id, { tipo: "nota", por: "claude", texto: "Assistente pausado: o cliente precisa de você" });
+    await avisar(`WhatsApp: ${l.empresa} quer falar com você`, [`${l.empresa}: ${s.resumo || "pediu para falar com você"}.`, "Eu pausei nessa conversa. Responda pelo app do WhatsApp."]);
+  } else if (s.acao === "perdido") {
+    await mudarEtapa(l, "perdido", { ...base, motivo_perda: s.resumo || "Disse que não tem interesse", proximo: null });
+  } else {
+    await atualizar(id, { ...base, proximo: "Assistente (Gemini) conduzindo o briefing no WhatsApp" });
+  }
+}
+
 // ---------- Eventos ----------
 async function mensagemDoCliente(m: any) {
   const texto = textoDaMensagem(m);
@@ -157,28 +315,31 @@ async function mensagemDoCliente(m: any) {
   const l = await lerLead(lead.id);
   await atualizar(l.id, { wa_ultima: quando, respondeu_em: l.respondeu_em || agora(), resumo: texto.slice(0, 280) });
   if (["abordar", "abordado"].includes(l.etapa)) await mudarEtapa(l, "conversa");
-  if (novo) await avisar(`WhatsApp: novo contato citando a prévia`, [`Alguém escreveu citando a prévia e não achei a empresa no pipeline. Criei o lead "${l.empresa}"; o Claude responde na próxima passada.`, `Mensagem: ${texto}`]);
+  if (novo) await avisar(`WhatsApp: novo contato citando a prévia`, [`Alguém escreveu citando a prévia e não achei a empresa no pipeline. Criei o lead "${l.empresa}" e o assistente vai conduzir o briefing.`, `Mensagem: ${texto}`]);
   if (l.bot_pausado) return;
   if (!ETAPAS_BOT.includes(l.etapa)) {
     await atualizar(l.id, { proximo: "O cliente escreveu no WhatsApp: responda você" });
     await avisar(`WhatsApp: ${l.empresa} escreveu`, [`${l.empresa} (${NOME_ETAPA[l.etapa]}) escreveu no WhatsApp:`, texto, "", "Nessa etapa quem responde é você."]);
     return;
   }
-  await atualizar(l.id, { wa_pendente: true, proximo: "Mensagem nova no WhatsApp: o Claude responde na próxima passada" });
+  await dorme(ESPERA_MS);
+  const depois = await lerLead(l.id);
+  if (depois.wa_ultima && new Date(depois.wa_ultima) > new Date(quando)) return; // chegou outra mensagem: ela responde tudo junto
+  await responder(l.id);
 }
 
 async function mensagemSua(m: any) {
-  await dorme(4000); // dá tempo de o envio do próprio Claude ser guardado antes
+  await dorme(4000); // dá tempo de o envio do próprio assistente ser guardado antes
   const texto = textoDaMensagem(m);
   const { lead } = await acharLead(m.to, "", "");
   if (!lead) return;
   const l = await lerLead(lead.id);
-  // Foi o Claude que mandou (mesmo id, ou mesmo texto nas últimas mensagens dele)?
+  // Foi o assistente que mandou (mesmo id, ou mesmo texto na última hora)?
   if ((l.historico || []).some((h: any) => (h.id && h.id === m.wamid) || (h.por === "claude" && h.tipo === "whatsapp" && h.texto === texto && Date.now() - new Date(h.em).getTime() < 3600e3))) return;
   await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: "whatsapp", por: "marcus", texto });
   if (!l.bot_pausado && ETAPAS_BOT.includes(l.etapa)) {
     await atualizar(l.id, { bot_pausado: true, wa_pendente: false, rascunho: null, proximo: "Você assumiu a conversa no WhatsApp" });
-    await anotar(l.id, { tipo: "nota", por: "claude", texto: "Claude pausado: você escreveu pelo app" });
+    await anotar(l.id, { tipo: "nota", por: "claude", texto: "Assistente pausado: você escreveu pelo app" });
   }
 }
 
