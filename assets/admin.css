@@ -783,3 +783,7 @@ dialog:has(.dlg--lead){width:min(720px,calc(100vw - 32px))}
   .quadro{grid-auto-columns:82%;margin:0 -16px;padding:0 16px 12px}
   .lead-acao{flex-direction:column;align-items:stretch}
 }
+.lead-bot{display:flex;gap:.6rem;align-items:flex-start;padding:.7rem .85rem;border:1px solid var(--borda,rgba(127,127,127,.25));border-radius:10px;margin:.75rem 0;cursor:pointer}
+.lead-bot input{margin-top:.2rem;accent-color:#077A52}
+.lead-bot span{display:flex;flex-direction:column;gap:.15rem}
+.lead-bot small{opacity:.7;font-size:.82rem}
