@@ -10,13 +10,14 @@ window.WD = window.WD || {};
   /* ---------- Modo local (IndexedDB) ---------- */
   function abrirDB() {
     return new Promise((ok, erro) => {
-      const r = indexedDB.open('wildner_propostas', 2);
+      const r = indexedDB.open('wildner_propostas', 3);
       r.onupgradeneeded = () => {
         const db = r.result, tem = n => db.objectStoreNames.contains(n);
         if (!tem('orcamentos')) db.createObjectStore('orcamentos', { keyPath: 'id' });
         if (!tem('config')) db.createObjectStore('config', { keyPath: 'id' });
         if (!tem('clientes')) db.createObjectStore('clientes', { keyPath: 'id' });
         if (!tem('pagamentos')) db.createObjectStore('pagamentos', { keyPath: 'id' });
+        if (!tem('leads')) db.createObjectStore('leads', { keyPath: 'id' });
       };
       r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error);
     });
@@ -61,6 +62,19 @@ window.WD = window.WD || {};
     async listarPagamentos(orcId) { const all = (await tx('pagamentos', 'readonly', s => s.getAll())) || []; return all.filter(p => !orcId || p.orcamento_id === orcId).sort((a, b) => String(a.criado_em).localeCompare(String(b.criado_em))); },
     async salvarPagamento(p) { p = clone(p); if (!p.id) { p.id = uuid(); p.criado_em = new Date().toISOString(); } await tx('pagamentos', 'readwrite', s => s.put(p)); return p; },
     async excluirPagamento(id) { await tx('pagamentos', 'readwrite', s => s.delete(id)); },
+    /* Pipeline de prospecção (leads) */
+    async listarLeads() { return ((await tx('leads', 'readonly', s => s.getAll())) || []).sort((a, b) => String(b.atualizado_em).localeCompare(String(a.atualizado_em))); },
+    async salvarLead(l) { l = clone(l); if (!l.id) { l.id = uuid(); l.criado_em = new Date().toISOString(); l.token = uuid(); l.historico = l.historico || []; l.followups = l.followups || 0; } l.atualizado_em = new Date().toISOString(); await tx('leads', 'readwrite', s => s.put(l)); return l; },
+    async excluirLead(id) { await tx('leads', 'readwrite', s => s.delete(id)); },
+    async obterBriefing(token) { const l = ((await tx('leads', 'readonly', s => s.getAll())) || []).find(x => x.token === token && x.etapa !== 'perdido'); return l ? { empresa: l.empresa, contato: l.contato, respondido: !!l.briefing_em, respostas: l.briefing } : null; },
+    async enviarBriefing(token, r) {
+      const l = ((await tx('leads', 'readonly', s => s.getAll())) || []).find(x => x.token === token && x.etapa !== 'perdido'); if (!l) return false;
+      const antes = ['abordar', 'abordado', 'conversa'].includes(l.etapa);
+      Object.assign(l, { briefing: r, briefing_em: new Date().toISOString(), respondeu_em: l.respondeu_em || new Date().toISOString() });
+      if (antes) { l.etapa = 'orcar'; l.proximo = 'Briefing respondido: montar o orçamento'; }
+      l.historico = (l.historico || []).concat([{ em: new Date().toISOString(), tipo: 'briefing', texto: 'Cliente respondeu o briefing pelo link', por: 'cliente' }]);
+      await this.salvarLead(l); return true;
+    },
     /* Simula a função "asaas" do servidor, para testar sem internet */
     async cobrar(id, b) {
       const o = await this.obter(id); if (!o) throw new Error('Proposta não encontrada');
@@ -151,6 +165,11 @@ window.WD = window.WD || {};
       async listarPagamentos(orcId) { let q = sb.from('pagamentos').select('*').order('criado_em'); if (orcId) q = q.eq('orcamento_id', orcId); return ok(await q); },
       async salvarPagamento(p) { return ok(await sb.from('pagamentos').upsert(clone(p)).select().single()); },
       async excluirPagamento(id) { ok(await sb.from('pagamentos').delete().eq('id', id)); },
+      async listarLeads() { return ok(await sb.from('leads').select('*').order('atualizado_em', { ascending: false })); },
+      async salvarLead(l) { l = clone(l); l.atualizado_em = new Date().toISOString(); return ok(await sb.from('leads').upsert(l).select().single()); },
+      async excluirLead(id) { ok(await sb.from('leads').delete().eq('id', id)); },
+      async obterBriefing(token) { return ok(await sb.rpc('get_briefing', { p_token: token })); },
+      async enviarBriefing(token, r) { return ok(await sb.rpc('enviar_briefing', { p_token: token, p_respostas: r })); },
       async cobrar(id, b) { return funcao(Object.assign({}, b, { acao: 'criar', id })); },
       async situacaoPagamento(id) { return funcao({ acao: 'situacao', id }); },
       async enviarEmail(dados) { return funcao(Object.assign({ acao: 'enviarEmail' }, dados)); }
