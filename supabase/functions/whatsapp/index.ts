@@ -104,7 +104,12 @@ async function acharLead(fone: string, texto: string, nome: string) {
   const porTexto = (data || []).find((l: any) => {
     const emp = semAcento(String(l.empresa || "")).replace(/\b(ltda|me|eireli|s\/?a)\b/g, "").trim();
     const slug = String(l.previa || "").match(/wildner-previas\.vercel\.app\/([^/?#]+)/)?.[1];
-    return (emp.length >= 4 && t.includes(emp)) || (slug && t.includes(slug.toLowerCase()));
+    // Palavra inteira: "visao" não pode casar com "previsao" (aconteceu em 18/12/2026).
+    // A prévia só conta pelo link completo, nunca pelo slug solto.
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const porNome = emp.length >= 4 && new RegExp(`(^|[^a-z0-9])${esc(emp)}($|[^a-z0-9])`).test(t);
+    const porLink = !!slug && t.includes(`wildner-previas.vercel.app/${slug.toLowerCase()}`);
+    return porNome || porLink;
   });
   if (porTexto) {
     if (chaveFone(porTexto.whatsapp) !== k) {
@@ -113,7 +118,7 @@ async function acharLead(fone: string, texto: string, nome: string) {
     }
     return { lead: porTexto, novo: false };
   }
-  if (!/previa|wildner|seu e-?mail|email de voces|vi o site/.test(t)) return { lead: null, novo: false };
+  if (!/\b(previa|wildner|seu e-?mail|email de voces|vi o site)\b/.test(t)) return { lead: null, novo: false };
   const { data: criado, error: e2 } = await db.from("leads").insert({
     empresa: nome || "Contato pelo WhatsApp", contato: nome || null, whatsapp: digitos(fone), canal: "whatsapp",
     etapa: "conversa", leva: "Chegou pelo WhatsApp", respondeu_em: agora(),
