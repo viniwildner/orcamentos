@@ -35,8 +35,8 @@ const PAINEL = (env("PAINEL_URL") || "https://orcamentos-teste.vercel.app").repl
 // Ordem: o melhor primeiro; o flash-lite é o mais rápido e quase nunca fica sobrecarregado.
 const MODELOS = [env("GEMINI_MODELO") || "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
 const ESPERA_MS = 4000; // espera o cliente terminar de mandar várias mensagens seguidas antes de responder
-const ETAPAS_BOT = ["abordar", "abordado", "conversa"];
-const NOME_ETAPA: Record<string, string> = { abordar: "A enviar", abordado: "Abordado", conversa: "Em conversa", orcar: "Fazer orçamento", orcamento: "Orçamento enviado", fechado: "Fechado", perdido: "Perdido" };
+const ETAPAS_BOT = ["abordar", "abordado", "followup", "conversa"];
+const NOME_ETAPA: Record<string, string> = { abordar: "A enviar", abordado: "Abordado", followup: "Follow-up feito", conversa: "Em conversa", orcar: "Fazer orçamento", orcamento: "Orçamento enviado", fechado: "Fechado", perdido: "Perdido" };
 
 const agora = () => new Date().toISOString();
 const dorme = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -321,7 +321,7 @@ async function mensagemDoCliente(m: any) {
   if (!guardou) return; // a YCloud mandou o mesmo aviso de novo
   const l = await lerLead(lead.id);
   await atualizar(l.id, { wa_ultima: quando, respondeu_em: l.respondeu_em || agora(), resumo: texto.slice(0, 280) });
-  if (["abordar", "abordado"].includes(l.etapa)) await mudarEtapa(l, "conversa");
+  if (["abordar", "abordado", "followup"].includes(l.etapa)) await mudarEtapa(l, "conversa");
   if (novo) await avisar(`WhatsApp: novo contato citando a prévia`, [`Alguém escreveu citando a prévia e não achei a empresa no pipeline. Criei o lead "${l.empresa}" e o assistente vai conduzir o briefing.`, `Mensagem: ${texto}`]);
   if (l.bot_pausado) return;
   if (!ETAPAS_BOT.includes(l.etapa)) {
