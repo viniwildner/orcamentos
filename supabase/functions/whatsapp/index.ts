@@ -7,6 +7,8 @@
 //   whatsapp.echo_message.created /
 //   whatsapp.smb.message.echoes        -> você escreveu pelo app do WhatsApp Business. Guardo no histórico
 //                                         e pauso o assistente naquele cliente (você assumiu a conversa).
+//                                         Exceção: lead em "A enviar" = a primeira abordagem que você mandou com
+//                                         um toque; ele vai para "Abordado" e o assistente segue ativo.
 //
 // O assistente nunca fala de preço, prazo, desconto ou condições: isso fica com você, na proposta.
 // Quando o briefing fecha, o lead vai para "Fazer orçamento" e você recebe um e-mail.
@@ -343,6 +345,12 @@ async function mensagemSua(m: any) {
   const l = await lerLead(lead.id);
   // Foi o assistente que mandou (mesmo id, ou mesmo texto na última hora)?
   if ((l.historico || []).some((h: any) => (h.id && h.id === m.wamid) || (h.por === "claude" && h.tipo === "whatsapp" && h.texto === texto && Date.now() - new Date(h.em).getTime() < 3600e3))) return;
+  // Primeira abordagem que você mandou com um toque: o lead passa a "abordado" e o assistente segue ativo.
+  if (l.etapa === "abordar") {
+    await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: "abordagem", por: "marcus", texto });
+    await atualizar(l.id, { etapa: "abordado", abordado_em: agora(), rascunho: null, bot_pausado: false, proximo: "Aguardando resposta da abordagem no WhatsApp" });
+    return;
+  }
   await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: "whatsapp", por: "marcus", texto });
   if (!l.bot_pausado && ETAPAS_BOT.includes(l.etapa)) {
     await atualizar(l.id, { bot_pausado: true, wa_pendente: false, rascunho: null, proximo: "Você assumiu a conversa no WhatsApp" });
