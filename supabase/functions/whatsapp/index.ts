@@ -14,9 +14,9 @@
 // Segredos (Edge Functions > Secrets):
 //   YCLOUD_API_KEY         chave da API da YCloud (Developers > API Keys)
 //   YCLOUD_WEBHOOK_SECRET  segredo do webhook (aparece ao criar o endpoint na YCloud, começa com whsec_)
-//   WHATSAPP_NUMERO        seu número no formato +5551980199884
+//   WHATSAPP_NUMERO        seu número exatamente como aparece na YCloud (hoje +555180199884, sem o 9)
 //   GEMINI_API_KEY         chave grátis do Gemini (aistudio.google.com > Get API key)
-//   GEMINI_MODELO (opcional) padrão gemini-3.8-flash; se falhar, tenta gemini-3.6-flash
+//   GEMINI_MODELO (opcional) padrão gemini-3.8-flash; se falhar, tenta gemini-3.5-flash-lite e gemini-3.6-flash
 //   SMTP_USUARIO, SMTP_SENHA (já existem) e EMAIL_MARCUS (opcional) para os avisos por e-mail
 //   PAINEL_URL (opcional)  padrão https://orcamentos-teste.vercel.app
 // SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem em toda Edge Function.
@@ -30,8 +30,9 @@ declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 const env = (k: string) => Deno.env.get(k) || "";
 const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
 const PAINEL = (env("PAINEL_URL") || "https://orcamentos-teste.vercel.app").replace(/\/$/, "");
-const MODELOS = [env("GEMINI_MODELO") || "gemini-3.8-flash", "gemini-3.6-flash"];
-const ESPERA_MS = 12000; // espera o cliente terminar de mandar várias mensagens seguidas antes de responder
+// Ordem: o melhor primeiro; o flash-lite é o mais rápido e quase nunca fica sobrecarregado.
+const MODELOS = [env("GEMINI_MODELO") || "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
+const ESPERA_MS = 4000; // espera o cliente terminar de mandar várias mensagens seguidas antes de responder
 const ETAPAS_BOT = ["abordar", "abordado", "conversa"];
 const NOME_ETAPA: Record<string, string> = { abordar: "A enviar", abordado: "Abordado", conversa: "Em conversa", orcar: "Fazer orçamento", orcamento: "Orçamento enviado", fechado: "Fechado", perdido: "Perdido" };
 
@@ -142,6 +143,7 @@ async function enviarWhats(para: string, texto: string) {
     method: "POST",
     headers: { "X-API-Key": env("YCLOUD_API_KEY"), "Content-Type": "application/json" },
     body: JSON.stringify({ from: env("WHATSAPP_NUMERO"), to: "+" + digitos(para), type: "text", text: { body: texto } }),
+    signal: AbortSignal.timeout(15000),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.status === "failed") throw new Error(`YCloud recusou o envio (${r.status}): ${JSON.stringify(j).slice(0, 400)}`);
@@ -241,10 +243,12 @@ async function perguntarAoGemini(l: any): Promise<Saida | null> {
   };
   for (const modelo of MODELOS) {
     try {
+      console.log(`Perguntando ao ${modelo} (lead ${l.id})`);
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
         method: "POST",
         headers: { "x-goog-api-key": env("GEMINI_API_KEY"), "Content-Type": "application/json" },
         body: JSON.stringify(corpo),
+        signal: AbortSignal.timeout(18000),
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { console.error(`Gemini ${modelo} falhou (${r.status}):`, JSON.stringify(j).slice(0, 500)); continue; }
@@ -271,6 +275,7 @@ async function responder(id: string) {
   if (resposta) {
     try {
       const wamid = await enviarWhats(l.whatsapp, resposta);
+      console.log(`Resposta enviada ao lead ${id}`);
       await anotar(id, { id: wamid || undefined, tipo: "whatsapp", por: "claude", texto: resposta });
       await atualizar(id, { wa_pendente: false });
     } catch (e) {
@@ -322,6 +327,8 @@ async function mensagemDoCliente(m: any) {
     await avisar(`WhatsApp: ${l.empresa} escreveu`, [`${l.empresa} (${NOME_ETAPA[l.etapa]}) escreveu no WhatsApp:`, texto, "", "Nessa etapa quem responde é você."]);
     return;
   }
+  // Marca pendente antes de responder: se a função for interrompida no meio, a tarefa agendada responde depois.
+  await atualizar(l.id, { wa_pendente: true });
   await dorme(ESPERA_MS);
   const depois = await lerLead(l.id);
   if (depois.wa_ultima && new Date(depois.wa_ultima) > new Date(quando)) return; // chegou outra mensagem: ela responde tudo junto
