@@ -25,7 +25,7 @@ create table if not exists public.leads (
   instagram text,
   previa text,                     -- link da prévia em wildner-previas
   canal text default 'email' check (canal in ('email', 'whatsapp')),
-  etapa text not null default 'abordar' check (etapa in ('abordar', 'abordado', 'conversa', 'orcar', 'orcamento', 'fechado', 'perdido')),
+  etapa text not null default 'abordar' check (etapa in ('abordar', 'abordado', 'followup', 'conversa', 'orcar', 'orcamento', 'fechado', 'perdido')),
   abordado_em timestamptz,
   respondeu_em timestamptz,
   followups int not null default 0,
@@ -76,9 +76,9 @@ begin
   update leads set
     briefing = p_respostas,
     briefing_em = now(),
-    etapa = case when etapa in ('abordar', 'abordado', 'conversa') then 'orcar' else etapa end,
+    etapa = case when etapa in ('abordar', 'abordado', 'followup', 'conversa') then 'orcar' else etapa end,
     respondeu_em = coalesce(respondeu_em, now()),
-    proximo = case when etapa in ('abordar', 'abordado', 'conversa') then 'Briefing respondido: montar o orçamento' else proximo end,
+    proximo = case when etapa in ('abordar', 'abordado', 'followup', 'conversa') then 'Briefing respondido: montar o orçamento' else proximo end,
     historico = historico || jsonb_build_array(jsonb_build_object('em', now(), 'tipo', 'briefing', 'texto', 'Cliente respondeu o briefing pelo link', 'por', 'cliente')),
     atualizado_em = now()
   where token = p_token and etapa <> 'perdido'

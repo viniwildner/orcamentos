@@ -69,7 +69,7 @@ window.WD = window.WD || {};
     async obterBriefing(token) { const l = ((await tx('leads', 'readonly', s => s.getAll())) || []).find(x => x.token === token && x.etapa !== 'perdido'); return l ? { empresa: l.empresa, contato: l.contato, respondido: !!l.briefing_em, respostas: l.briefing } : null; },
     async enviarBriefing(token, r) {
       const l = ((await tx('leads', 'readonly', s => s.getAll())) || []).find(x => x.token === token && x.etapa !== 'perdido'); if (!l) return false;
-      const antes = ['abordar', 'abordado', 'conversa'].includes(l.etapa);
+      const antes = ['abordar', 'abordado', 'followup', 'conversa'].includes(l.etapa);
       Object.assign(l, { briefing: r, briefing_em: new Date().toISOString(), respondeu_em: l.respondeu_em || new Date().toISOString() });
       if (antes) { l.etapa = 'orcar'; l.proximo = 'Briefing respondido: montar o orçamento'; }
       l.historico = (l.historico || []).concat([{ em: new Date().toISOString(), tipo: 'briefing', texto: 'Cliente respondeu o briefing pelo link', por: 'cliente' }]);

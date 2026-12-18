@@ -490,6 +490,9 @@ html{accent-color:var(--verde);caret-color:var(--verde)}
 
 /* ---------- Precisa de você ---------- */
 .filtros-linha{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.pl-perdidos{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--texto-2);white-space:nowrap;cursor:pointer}
+.pl-perdidos .num{color:var(--texto-3)}
+.coluna--followup h2::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--aviso,#c98a1b)}
 .filtros-linha .filtros{flex:1;min-width:0;margin-bottom:0}
 .filtros-linha .busca{margin-left:auto;flex:none}
 input::placeholder,textarea::placeholder{color:var(--texto-3);opacity:1}

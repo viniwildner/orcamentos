@@ -1322,6 +1322,7 @@
   const ETAPAS = [
     ['abordar', 'A enviar', 'Prévia e mensagem prontas, esperando você enviar'],
     ['abordado', 'Abordado', 'Mensagem enviada, esperando resposta'],
+    ['followup', 'Follow-up feito', 'Lembrete enviado. Sem resposta em 7 dias, sai do pipeline'],
     ['conversa', 'Em conversa', 'Respondeu. Eu faço o briefing'],
     ['orcar', 'Fazer orçamento', 'Briefing pronto: sua vez'],
     ['orcamento', 'Orçamento enviado', 'Esperando o cliente decidir'],
@@ -1336,7 +1337,7 @@
   ];
   const NOME_HIST = { abordagem: 'Abordagem', resposta: 'Resposta', followup: 'Follow-up', briefing: 'Briefing', nota: 'Anotação', etapa: 'Etapa', orcamento: 'Orçamento', claude: 'Claude', whatsapp: 'WhatsApp' };
   const POR = { voce: 'você', cliente: 'cliente', claude: 'Claude', marcus: 'você, no app' };
-  let leads = [], filtroLeva = 'todas', buscaLead = '';
+  let leads = [], filtroLeva = 'todas', buscaLead = '', verPerdidos = false;
   const agora = () => new Date().toISOString();
   function hist(l, tipo, texto, por) { l.historico = (l.historico || []).concat([{ em: agora(), tipo, texto, por: por || 'voce' }]); }
   /* A etapa acompanha o orçamento ligado ao lead: enviado → Orçamento enviado; aprovado → Fechado; recusado → Perdido */
@@ -1356,7 +1357,9 @@
   }
   function linkWhats(n, txt) { n = String(n || '').replace(/\D/g, ''); if (!n) return ''; if (n.length <= 11) n = '55' + n; return `https://wa.me/${n}${txt ? '?text=' + encodeURIComponent(txt) : ''}`; }
   function linhaTempo(l) {
-    if (l.etapa === 'abordado') { const d = diasDesde(l.followup_em || l.abordado_em); return l.followups ? `Follow-up ${ha(l.followup_em)}` : `Abordado ${ha(l.abordado_em)}${d >= 4 ? ' · sem resposta' : ''}`; }
+    if (l.etapa === 'abordado') { const d = diasDesde(l.abordado_em); return l.followups ? `Abordado ${ha(l.abordado_em)} · follow-up no rascunho` : `Abordado ${ha(l.abordado_em)}${d >= 4 ? ' · sem resposta' : ''}`; }
+    if (l.etapa === 'followup') { const d = diasDesde(l.followup_em); return `Follow-up ${ha(l.followup_em)}${d >= 7 ? ' · sai na próxima passada' : ` · sai em ${7 - d} dia${7 - d === 1 ? '' : 's'}`}`; }
+    if (l.etapa === 'perdido') return l.motivo_perda || ha(l.atualizado_em);
     if (l.etapa === 'conversa') return `Respondeu ${ha(l.respondeu_em)}`;
     if (l.etapa === 'orcar') return `Briefing ${ha(l.briefing_em || l.atualizado_em)}`;
     return ha(l.atualizado_em);
@@ -1385,14 +1388,15 @@
       ${suaVez.length ? `<section class="pendencias" aria-label="Sua vez no pipeline"><h2 class="pn-t">Sua vez <span class="num">${suaVez.length}</span></h2><ul>${suaVez.slice(0, 6).map(l => `<li class="pd"><button type="button" class="pd-cli" data-lead="${l.id}"><i class="av" aria-hidden="true">${esc(iniciais(l.empresa))}</i><span><b>${esc(l.empresa)}</b><span>${esc(l.etapa === 'orcar' ? 'Briefing pronto: montar o orçamento' : l.rascunho ? (l.etapa === 'abordar' ? 'Abordagem pronta: enviar no WhatsApp' : 'Resposta de WhatsApp pronta para enviar') : 'Prévia pronta: revisar e enviar a abordagem')}</span></span></button>
         <button type="button" class="btn btn--sm ${l.etapa === 'orcar' ? 'btn--p' : 'btn--g'}" data-lead="${l.id}">${l.etapa === 'orcar' ? ic('file') + 'Ver briefing' : l.rascunho ? ic('whatsapp') + (l.etapa === 'abordar' ? 'Enviar' : 'Responder') : 'Abrir'}</button></li>`).join('')}</ul></section>` : ''}
       <div class="filtros-linha"><select id="pl-leva" aria-label="Leva"><option value="todas">Todas as levas</option>${levas.map(v => `<option${v === filtroLeva ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
-        <input class="busca" type="search" id="pl-busca" placeholder="Buscar empresa, cidade ou e-mail" aria-label="Buscar lead" value="${esc(buscaLead)}"></div>
+        <input class="busca" type="search" id="pl-busca" placeholder="Buscar empresa, cidade ou e-mail" aria-label="Buscar lead" value="${esc(buscaLead)}">
+        <label class="pl-perdidos"><input type="checkbox" id="pl-perdidos"${verPerdidos ? ' checked' : ''}> Mostrar encerrados <span class="num">${leads.filter(l => l.etapa === 'perdido').length}</span></label></div>
       <div class="quadro" id="quadro"></div></div>`;
     const desenhar = () => {
       const q = norm(buscaLead);
       const vis = leads.filter(l => (filtroLeva === 'todas' || l.leva === filtroLeva) && (!q || norm(`${l.empresa} ${l.cidade} ${l.email} ${l.segmento} ${l.contato}`).includes(q)));
       const el = $('#quadro');
       if (!leads.length) { el.innerHTML = `<div class="vazio"><h2>Nenhum lead ainda</h2><p>As empresas de cada leva aparecem aqui assim que a prévia e a mensagem ficam prontas.</p></div>`; return; }
-      el.innerHTML = ETAPAS.map(([k, nome, desc]) => {
+      el.innerHTML = ETAPAS.filter(([k]) => k !== 'perdido' || verPerdidos || q).map(([k, nome, desc]) => {
         const col = vis.filter(l => l.etapa === k);
         return `<section class="coluna coluna--${k}" data-coluna="${k}" aria-label="${esc(nome)}"><header><h2>${esc(nome)} <span class="num">${col.length}</span></h2><p>${esc(desc)}</p></header>
           <div class="cards">${col.map(l => `<article class="card-lead${l.etapa === 'orcar' ? ' card-lead--vez' : ''}" draggable="true" data-lead="${l.id}" tabindex="0" role="button" aria-label="Abrir ${esc(l.empresa)}">
@@ -1413,12 +1417,14 @@
     $$('.pendencias [data-lead]').forEach(b => b.onclick = () => fichaLead(leads.find(l => l.id === b.dataset.lead)));
     $('#pl-leva').onchange = e => { filtroLeva = e.target.value; desenhar(); };
     $('#pl-busca').oninput = e => { buscaLead = e.target.value; desenhar(); };
+    $('#pl-perdidos').onchange = e => { verPerdidos = e.target.checked; desenhar(); };
     $('#lead-novo').onclick = () => fichaLead(null);
   }
   async function moverLead(l, etapa, motivo) {
     const antes = l.etapa;
     l.etapa = etapa;
     if (etapa === 'abordado' && !l.abordado_em) l.abordado_em = agora();
+    if (etapa === 'followup' && !l.followup_em) { l.followup_em = agora(); l.followups = Math.max(1, l.followups || 0); }
     if (etapa === 'conversa' && !l.respondeu_em) l.respondeu_em = agora();
     if (etapa === 'perdido' && motivo) l.motivo_perda = motivo;
     hist(l, 'etapa', `De ${NOME_ETAPA[antes]} para ${NOME_ETAPA[etapa]}${motivo ? ': ' + motivo : ''}`);
@@ -1487,7 +1493,7 @@
         await salvarCom(x => {
           hist(x, 'resposta', t, 'cliente');
           x.respondeu_em = x.respondeu_em || agora();
-          if (['abordar', 'abordado'].includes(x.etapa)) { hist(x, 'etapa', `De ${NOME_ETAPA[x.etapa]} para Em conversa`); x.etapa = 'conversa'; }
+          if (['abordar', 'abordado', 'followup'].includes(x.etapa)) { hist(x, 'etapa', `De ${NOME_ETAPA[x.etapa]} para Em conversa`); x.etapa = 'conversa'; }
           x.proximo = 'Resposta do WhatsApp colada: Claude vai ler e responder';
         });
         dlg.close(); toast('Resposta guardada. Eu sigo a conversa daqui.'); telaPipeline();
@@ -1497,7 +1503,7 @@
       try { await salvarCom(x => { hist(x, 'resposta', x.rascunho, 'voce'); x.rascunho = null; x.proximo = 'Esperando o cliente responder no WhatsApp'; }); dlg.close(); toast('Marcado como enviado'); telaPipeline(); } catch (er) { erro(er); }
     };
     const bp = dlg.querySelector('[data-perdido]'); if (bp) bp.onclick = async () => {
-      const m = prompt('Por que foi perdido? (opcional)', l.etapa === 'abordado' ? 'Sem resposta depois do follow-up' : '');
+      const m = prompt('Por que foi perdido? (opcional)', ['abordado', 'followup'].includes(l.etapa) ? 'Sem resposta depois do follow-up' : '');
       if (m === null) return; dlg.close(); await moverLead(l, 'perdido', m.trim());
     };
     const bx = dlg.querySelector('[data-excluir]'); if (bx) bx.onclick = async () => { if (!confirm(`Excluir ${l.empresa} do pipeline? O histórico some junto.`)) return; dlg.close(); try { await WD.store.excluirLead(l.id); toast('Lead excluído'); telaPipeline(); } catch (e) { erro(e); } };
