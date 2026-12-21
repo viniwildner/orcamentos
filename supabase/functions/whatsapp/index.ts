@@ -118,7 +118,9 @@ async function acharLead(fone: string, texto: string, nome: string) {
     }
     return { lead: porTexto, novo: false };
   }
-  if (!/\b(previa|wildner|seu e-?mail|email de voces|vi o site)\b/.test(t)) return { lead: null, novo: false };
+  // Contato novo só se falar da prévia. "Wildner" sozinho casava com qualquer um que chama
+  // o Marcus pelo sobrenome (entregador do Mercado Livre em 19/12/2026).
+  if (!/\bprevia\b/.test(t)) return { lead: null, novo: false };
   const { data: criado, error: e2 } = await db.from("leads").insert({
     empresa: nome || "Contato pelo WhatsApp", contato: nome || null, whatsapp: digitos(fone), canal: "whatsapp",
     etapa: "conversa", leva: "Chegou pelo WhatsApp", respondeu_em: agora(),
