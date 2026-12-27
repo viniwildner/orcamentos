@@ -5,7 +5,8 @@ uso: python3 gerar.py dados.json saida/ [--dominio https://...]
 
 O JSON tem {"modelo": "esquadrias", "empresas": [...]}. Cada empresa vira
 saida/modelos/<modelo>/<slug>/index.html e os arquivos do modelo ficam em
-saida/modelos/<modelo>/_/. Veja modelos/esquadrias/exemplo.json.
+saida/modelos/<modelo>/_/. Com "na_raiz": true as páginas saem em saida/<slug>/,
+que é o endereço usado nas levas. Veja modelos/esquadrias/exemplo.json.
 """
 import argparse
 import html
@@ -124,7 +125,9 @@ def main():
     shutil.copy(origem / "estilo.css", comum)
     versao = f"{hash_simples((origem / 'estilo.css').read_bytes() + (AQUI / 'modelos/comum/cena.js').read_bytes())}"
     for emp in dados["empresas"]:
-        destino = raiz / emp["slug"]
+        destino = (a.saida if dados.get("na_raiz") else raiz) / emp["slug"]
+        if dados.get("na_raiz") and destino.exists():
+            raise SystemExit(f"/{emp['slug']}/ já existe; use outro slug para não trocar uma prévia enviada")
         destino.mkdir(parents=True, exist_ok=True)
         (destino / "index.html").write_text(pagina(emp, modelo, molde, a.dominio, versao), "utf-8")
         print("gerada", destino)
