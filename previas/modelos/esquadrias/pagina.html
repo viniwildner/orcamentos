@@ -122,7 +122,7 @@
     </div>
     <div class="noite-texto">
       <h2>{{final_titulo}}</h2>
-      <a class="botao" href="{{wa_link}}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
+      <a class="botao" href="{{wa_link}}" target="_blank" rel="noopener">{{chamar}}</a>
     </div>
   </div>
 </section>
@@ -133,12 +133,12 @@
     <p>{{contato_intro}}</p>
     <ul>{{canais}}</ul>
   </div>
-  <form data-wa="{{wa}}" data-empresa="{{marca}}">
+  <form data-wa="{{wa}}" data-email="{{email}}" data-empresa="{{marca}}">
     <label>Seu nome<input name="nome" autocomplete="name" required></label>
     <label>Do que você precisa<select name="assunto">{{assuntos}}</select></label>
     <label>Medidas ou detalhes<textarea name="msg" rows="4" placeholder="Ex.: janela de 2 m por 1,20 m, na sala"></textarea></label>
-    <button class="botao">Enviar pelo WhatsApp</button>
-    <p class="nota">O WhatsApp abre com a mensagem pronta. É só enviar.</p>
+    <button class="botao">Enviar por {{canal}}</button>
+    <p class="nota">O {{canal}} abre com a mensagem pronta. É só enviar.</p>
   </form>
 </section>
 </main>

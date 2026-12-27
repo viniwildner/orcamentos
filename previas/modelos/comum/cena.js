@@ -68,6 +68,7 @@
     e.preventDefault();
     const d = new FormData(f);
     const t = `Olá, ${f.dataset.empresa}! Sou ${d.get('nome')}. Preciso de: ${d.get('assunto')}.` + (d.get('msg') ? `\n${d.get('msg')}` : '');
+    if (!f.dataset.wa) { location.href = `mailto:${f.dataset.email}?subject=${encodeURIComponent('Pedido de orçamento')}&body=${encodeURIComponent(t)}`; return; }
     open(`https://wa.me/${f.dataset.wa}?text=${encodeURIComponent(t)}`, '_blank', 'noopener');
   });
 

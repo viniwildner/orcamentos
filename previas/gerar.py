@@ -15,10 +15,11 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 AQUI = Path(__file__).resolve().parent
 OBRIGATORIOS = ("slug nome marca cidade end desc h1 lead prova servicos sobre_titulo "
-                "sobre fatos faq contato_intro assuntos wa logo cores").split()
+                "sobre fatos faq contato_intro assuntos logo cores").split()
 
 
 def luz(cor):
@@ -56,13 +57,19 @@ def pagina(emp, modelo, molde, dominio, versao):
     falta = [c for c in OBRIGATORIOS if not emp.get(c)]
     if falta:
         raise ValueError(f"{emp.get('slug', '?')}: faltam {', '.join(falta)}")
+    if not emp.get("wa") and not emp.get("email"):
+        raise ValueError(f"{emp['slug']}: informe wa ou email")
     base = f"/modelos/{modelo}/_/"
     cores = emp["cores"]
     fundo = ajustar(cores["fundo"], "#ffffff", 9, .92)
     marca = ajustar(cores["marca"], "#ffffff", 4.6, .95)
     wa_txt = "Olá! Vi o site e quero pedir um orçamento."
-    wa_link = f"https://wa.me/{emp['wa']}?text=" + wa_txt.replace(" ", "%20").replace("á", "%C3%A1").replace("ç", "%C3%A7")
-    canais = [f'<li>WhatsApp: <a href="{e(wa_link)}" target="_blank" rel="noopener">{telefone(emp["wa"])}</a></li>']
+    if emp.get("wa"):
+        wa_link = f"https://wa.me/{emp['wa']}?text={quote(wa_txt)}"
+        canais = [f'<li>WhatsApp: <a href="{e(wa_link)}" target="_blank" rel="noopener">{telefone(emp["wa"])}</a></li>']
+    else:
+        wa_link = f"mailto:{emp['email']}?subject={quote('Pedido de orçamento')}"
+        canais = []
     if emp.get("tel"):
         canais.append(f'<li>Telefone: <a href="tel:+{e(emp["tel"])}">{telefone(emp["tel"])}</a></li>')
     if emp.get("email"):
@@ -85,8 +92,11 @@ def pagina(emp, modelo, molde, dominio, versao):
                  f'</div></div></section>')
 
     campos = {k: e(emp[k]) for k in ("nome", "marca", "cidade", "end", "desc", "h1", "lead", "prova",
-                                     "sobre_titulo", "contato_intro", "wa", "logo")}
+                                     "sobre_titulo", "contato_intro", "logo")}
     campos.update(
+        wa=e(emp.get("wa") or ""), email=e(emp.get("email") or ""),
+        canal="WhatsApp" if emp.get("wa") else "e-mail",
+        chamar="Chamar no WhatsApp" if emp.get("wa") else "Pedir por e-mail",
         base=base, base_abs=dominio + base, versao=versao, wa_link=e(wa_link),
         cor_marca=marca, cor_sobre_marca="#ffffff", cor_fundo=fundo,
         cor_realce=ajustar(cores["realce"], fundo, 4.5, 1.05),
