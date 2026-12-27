@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>{{nome}} | {{cidade}}</title>
+<meta name="description" content="{{desc}}">
+<meta property="og:title" content="{{nome}}">
+<meta property="og:description" content="{{desc}}">
+<meta property="og:image" content="{{base_abs}}img/casa-acesa.webp">
+<meta name="theme-color" content="#14181d">
+<link rel="preload" href="{{base}}fontes/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{base}}estilo.css?v={{versao}}">
+<style>:root{--marca:{{cor_marca}};--sobre-marca:{{cor_sobre_marca}};--fundo-marca:{{cor_fundo}};--realce:{{cor_realce}}}</style>
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="pular" href="#contato">Ir para o contato</a>
+<p class="aviso">Conceito de redesign feito pela <a href="https://wildnerdesign.com.br">Wildner Design</a>. Esta não é a página oficial da {{marca}}.</p>
+
+<header class="topo">
+  <a class="logo logo-{{logo_fundo}}" href="#inicio"><img src="{{logo}}" alt="{{nome}}"></a>
+  <a class="botao" href="{{wa_link}}" target="_blank" rel="noopener">Pedir orçamento</a>
+</header>
+
+<main>
+<section class="cena abre" id="inicio" data-cena>
+  <div class="palco">
+    <div class="vista" aria-hidden="true">
+      <picture><source media="(max-aspect-ratio:3/5)" srcset="{{base}}img/vale-noite-m.webp"><img src="{{base}}img/vale-noite.webp" alt="" fetchpriority="high"></picture>
+      <picture class="dia"><source media="(max-aspect-ratio:3/5)" srcset="{{base}}img/vale-dia-m.webp"><img src="{{base}}img/vale-dia.webp" alt=""></picture>
+    </div>
+    <div class="sala" aria-hidden="true">
+      <div class="vao"><i class="folha esq"></i><i class="folha dir"></i></div>
+      <picture><source media="(max-aspect-ratio:3/5)" srcset="{{base}}img/sala-m.webp"><img src="{{base}}img/sala.webp" alt=""></picture>
+    </div>
+    <h1>{{h1}}</h1>
+    <div class="abre-pe">
+      <p>{{lead}}</p>
+    </div>
+    <div class="atravessa">
+      <p class="frase">{{frase}}</p>
+      <p class="prova">{{prova}}</p>
+    </div>
+  </div>
+</section>
+
+<section class="cena anatomia" data-cena data-passos="0,.3,.42,.54,.66,.78" aria-label="As partes de uma janela">
+  <div class="palco">
+    <div class="pecas" aria-hidden="true">
+      <img class="marco" src="{{base}}img/peca-marco.webp" alt="" loading="lazy">
+      <img class="roldana" src="{{base}}img/peca-roldana.webp" alt="" loading="lazy">
+      <img class="pfolha" src="{{base}}img/peca-folha.webp" alt="" loading="lazy">
+      <img class="vedacao" src="{{base}}img/peca-vedacao.webp" alt="" loading="lazy">
+      <img class="vidro" src="{{base}}img/peca-vidro.webp" alt="" loading="lazy">
+    </div>
+    <div class="textos">
+      <div class="passo ativo"><h2>O que faz uma janela durar</h2><p>Por fora, parece uma peça só. Por dentro são cinco, e cada uma tem um trabalho.</p></div>
+      <div class="passo"><h3>Marco</h3><p>O quadro preso na parede. Se ele está no prumo e no nível, todo o resto funciona.</p></div>
+      <div class="passo"><h3>Roldana</h3><p>Fica escondida embaixo da folha. Ela carrega o peso e deixa a janela correr leve.</p></div>
+      <div class="passo"><h3>Folha</h3><p>A parte que se move. O perfil precisa ser firme para segurar o vidro sem empenar.</p></div>
+      <div class="passo"><h3>Vedação</h3><p>A borracha que fecha as frestas. Segura a chuva, o vento e boa parte do barulho.</p></div>
+      <div class="passo"><h3>Vidro</h3><p>Simples, laminado ou duplo. No duplo, a câmara de ar entre as lâminas ajuda a manter a temperatura e o silêncio.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="cena processo" data-cena data-passos="0,.36,.7">
+  <div class="palco">
+    <div class="textos">
+      <h2>Do vão vazio à janela no lugar</h2>
+      <ol>
+        <li class="passo ativo"><h3>Medir o vão</h3><p>Largura, altura e prumo, conferidos no local antes de cortar qualquer perfil.</p></li>
+        <li class="passo"><h3>Fabricar sob medida</h3><p>Os perfis são cortados e montados para aquele vão, e para nenhum outro.</p></li>
+        <li class="passo"><h3>Instalar e vedar</h3><p>A peça entra alinhada, a folga é vedada e a folha é regulada para correr leve.</p></li>
+      </ol>
+    </div>
+    <svg viewBox="0 0 640 560" role="img" aria-label="Desenho de uma janela de correr sendo medida, montada e vedada">
+      <g class="t parede"><path pathLength="1" d="M20 40H620V500H20Z"/><path pathLength="1" d="M130 120H530V400H130Z"/></g>
+      <g class="t cota"><path pathLength="1" d="M130 446H530"/><path pathLength="1" d="M130 410V458M530 410V458"/><path pathLength="1" d="M84 120V400"/><path pathLength="1" d="M72 120H120M72 400H120"/><path pathLength="1" d="M122 454L138 438M522 454L538 438M76 128L92 112M76 408L92 392"/></g>
+      <g class="num"><text x="330" y="478" text-anchor="middle">2,40 m</text><text transform="translate(66 260) rotate(-90)" text-anchor="middle">1,68 m</text></g>
+      <g class="t perfil"><path pathLength="1" d="M140 130H520V390H140Z"/><path pathLength="1" d="M148 138H512V382H148Z"/></g>
+      <g class="t folha-a"><path pathLength="1" d="M152 142H336V378H152Z"/><path pathLength="1" d="M168 158H320V362H168Z"/></g>
+      <g class="desliza"><g class="t folha-b"><path pathLength="1" d="M324 142H508V378H324Z"/><path pathLength="1" d="M340 158H492V362H340Z"/><path pathLength="1" d="M332 240V280"/></g></g>
+      <g class="t brilho"><path pathLength="1" d="M190 330L250 190M214 336L262 224"/></g>
+      <path class="t veda" pathLength="1" d="M135 125H525V395H135Z"/>
+    </svg>
+  </div>
+</section>
+
+<section class="cena servicos" id="servicos" data-cena data-iguais style="--n:{{n_servicos}}">
+  <div class="palco">
+    <div class="lista">
+      <h2>O que a {{marca}} faz</h2>
+      <ul>{{servicos_lista}}</ul>
+    </div>
+    <div class="fotos">{{servicos_fotos}}</div>
+  </div>
+</section>
+
+{{obras}}
+
+<section class="sobre">
+  <div class="sobre-texto"><h2>{{sobre_titulo}}</h2>{{sobre}}</div>
+  <dl>{{fatos}}</dl>
+</section>
+
+<section class="duvidas">
+  <h2>Antes de pedir o orçamento</h2>
+  <div>{{faq}}</div>
+</section>
+
+<section class="cena noite" data-cena>
+  <div class="palco">
+    <div class="casa" aria-hidden="true">
+      <img src="{{base}}img/casa-apagada.webp" alt="" loading="lazy">
+      <img class="luz l1" src="{{base}}img/casa-acesa.webp" alt="" loading="lazy">
+      <img class="luz l2" src="{{base}}img/casa-acesa.webp" alt="" loading="lazy">
+      <img class="luz l3" src="{{base}}img/casa-acesa.webp" alt="" loading="lazy">
+      <img class="luz l4" src="{{base}}img/casa-acesa.webp" alt="" loading="lazy">
+    </div>
+    <div class="noite-texto">
+      <h2>{{final_titulo}}</h2>
+      <a class="botao" href="{{wa_link}}" target="_blank" rel="noopener">Chamar no WhatsApp</a>
+    </div>
+  </div>
+</section>
+
+<section class="contato" id="contato">
+  <div class="contato-texto">
+    <h2>Peça seu orçamento</h2>
+    <p>{{contato_intro}}</p>
+    <ul>{{canais}}</ul>
+  </div>
+  <form data-wa="{{wa}}" data-empresa="{{marca}}">
+    <label>Seu nome<input name="nome" autocomplete="name" required></label>
+    <label>Do que você precisa<select name="assunto">{{assuntos}}</select></label>
+    <label>Medidas ou detalhes<textarea name="msg" rows="4" placeholder="Ex.: janela de 2 m por 1,20 m, na sala"></textarea></label>
+    <button class="botao">Enviar pelo WhatsApp</button>
+    <p class="nota">O WhatsApp abre com a mensagem pronta. É só enviar.</p>
+  </form>
+</section>
+</main>
+
+<footer>
+  <p>{{nome}}. {{end}}, {{cidade}}, RS.</p>
+  <p>{{nota_imagens}} Conceito criado pela <a href="https://wildnerdesign.com.br">Wildner Design</a>.</p>
+</footer>
+<script src="{{base}}cena.js?v={{versao}}" defer></script>
+</body>
+</html>

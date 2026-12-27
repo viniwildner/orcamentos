@@ -1,0 +1,60 @@
+{
+  "modelo": "esquadrias",
+  "empresas": [
+    {
+      "slug": "exemplo",
+      "nome": "Esquadrias Exemplo",
+      "marca": "Exemplo",
+      "cidade": "Porto Alegre",
+      "end": "Rua Exemplo, 100",
+      "wa": "5551900000000",
+      "tel": null,
+      "email": "contato@exemplo.com.br",
+      "desc": "Empresa fictícia para testar o modelo.",
+      "h1": "Janelas e portas sob medida em Porto Alegre.",
+      "lead": "Texto curto sobre o que a empresa faz e para quem.",
+      "prova": "Um dado verdadeiro da empresa, como os anos de atividade.",
+      "logo": "/modelos/esquadrias/_/img/peca-folha.webp",
+      "logo_fundo": "claro",
+      "cores": {
+        "marca": "#1b5f74",
+        "fundo": "#12303b",
+        "realce": "#8fd3e6"
+      },
+      "servicos": [
+        {
+          "nome": "Janelas",
+          "texto": "Uma frase sobre o serviço.",
+          "foto": "/modelos/esquadrias/_/img/vale-dia.webp"
+        },
+        {
+          "nome": "Portas",
+          "texto": "Uma frase sobre o serviço.",
+          "foto": "/modelos/esquadrias/_/img/casa-acesa.webp"
+        }
+      ],
+      "obras": [],
+      "sobre_titulo": "Título sobre a empresa",
+      "sobre": [
+        "Um ou dois parágrafos."
+      ],
+      "fatos": [
+        [
+          "Cidade",
+          "Porto Alegre, RS"
+        ]
+      ],
+      "faq": [
+        [
+          "Pergunta?",
+          "Resposta."
+        ]
+      ],
+      "contato_intro": "Mande as medidas pelo WhatsApp.",
+      "assuntos": [
+        "Janela",
+        "Porta"
+      ]
+    }
+  ]
+}
