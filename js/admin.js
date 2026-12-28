@@ -1500,7 +1500,12 @@
       } catch (er) { erro(er); }
     };
     const be = dlg.querySelector('[data-enviei]'); if (be) be.onclick = async () => {
-      try { await salvarCom(x => { hist(x, 'resposta', x.rascunho, 'voce'); x.rascunho = null; x.proximo = 'Esperando o cliente responder no WhatsApp'; }); dlg.close(); toast('Marcado como enviado'); telaPipeline(); } catch (er) { erro(er); }
+      try { await salvarCom(x => {
+        hist(x, 'resposta', x.rascunho, 'voce'); x.rascunho = null; x.proximo = 'Esperando o cliente responder no WhatsApp';
+        // "Já enviei" também move a etapa: abordagem enviada vira Abordado; follow-up enviado vira Follow-up feito.
+        if (x.etapa === 'abordar') { hist(x, 'etapa', 'De A enviar para Abordado'); x.etapa = 'abordado'; if (!x.abordado_em) x.abordado_em = agora(); }
+        else if (x.etapa === 'abordado' && (x.followups || 0) >= 1) { hist(x, 'etapa', 'De Abordado para Follow-up feito'); x.etapa = 'followup'; x.followup_em = agora(); }
+      }); dlg.close(); toast('Marcado como enviado'); telaPipeline(); } catch (er) { erro(er); }
     };
     const bp = dlg.querySelector('[data-perdido]'); if (bp) bp.onclick = async () => {
       const m = prompt('Por que foi perdido? (opcional)', ['abordado', 'followup'].includes(l.etapa) ? 'Sem resposta depois do follow-up' : '');
