@@ -9,6 +9,8 @@
 //                                         e pauso o assistente naquele cliente (você assumiu a conversa).
 //                                         Exceção: lead em "A enviar" = a primeira abordagem que você mandou com
 //                                         um toque; ele vai para "Abordado" e o assistente segue ativo.
+//                                         Lead em "Abordado" com follow-up pronto = o follow-up que você mandou;
+//                                         ele vai para "Follow-up feito" e o assistente segue ativo.
 //
 // O assistente nunca fala de preço, prazo, desconto ou condições: isso fica com você, na proposta.
 // Quando o briefing fecha, o lead vai para "Fazer orçamento" e você recebe um e-mail.
@@ -356,6 +358,12 @@ async function mensagemSua(m: any) {
   if (l.etapa === "abordar") {
     await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: "abordagem", por: "marcus", texto });
     await atualizar(l.id, { etapa: "abordado", abordado_em: agora(), rascunho: null, bot_pausado: false, proximo: "Aguardando resposta da abordagem no WhatsApp" });
+    return;
+  }
+  // Follow-up pronto que você mandou com um toque: o lead passa a "Follow-up feito" e o assistente segue ativo.
+  if (l.etapa === "abordado" && l.rascunho && (l.followups || 0) >= 1) {
+    await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: "followup", por: "marcus", texto });
+    await atualizar(l.id, { etapa: "followup", followup_em: agora(), rascunho: null, bot_pausado: false, proximo: "Follow-up enviado no WhatsApp: aguardando resposta" });
     return;
   }
   await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: "whatsapp", por: "marcus", texto });
