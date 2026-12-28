@@ -1502,6 +1502,8 @@
     const be = dlg.querySelector('[data-enviei]'); if (be) be.onclick = async () => {
       try { await salvarCom(x => {
         hist(x, 'resposta', x.rascunho, 'voce'); x.rascunho = null; x.proximo = 'Esperando o cliente responder no WhatsApp';
+        // Mensagem pronta não é você assumindo a conversa: o assistente segue ativo, mesmo se o eco do WhatsApp chegou antes.
+        x.bot_pausado = false;
         // "Já enviei" também move a etapa: abordagem enviada vira Abordado; follow-up enviado vira Follow-up feito.
         if (x.etapa === 'abordar') { hist(x, 'etapa', 'De A enviar para Abordado'); x.etapa = 'abordado'; if (!x.abordado_em) x.abordado_em = agora(); }
         else if (x.etapa === 'abordado' && (x.followups || 0) >= 1) { hist(x, 'etapa', 'De Abordado para Follow-up feito'); x.etapa = 'followup'; x.followup_em = agora(); }

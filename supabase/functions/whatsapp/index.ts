@@ -366,7 +366,10 @@ async function mensagemSua(m: any) {
     await atualizar(l.id, { etapa: "followup", followup_em: agora(), rascunho: null, bot_pausado: false, proximo: "Follow-up enviado no WhatsApp: aguardando resposta" });
     return;
   }
-  await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: "whatsapp", por: "marcus", texto });
+  // Mensagem pronta que você já marcou como enviada no painel ("Já enviei"): só registra, sem pausar o assistente.
+  const marcada = (l.historico || []).some((h: any) => h.por === "voce" && h.tipo === "resposta" && String(h.texto || "").trim() === texto.trim() && Date.now() - new Date(h.em).getTime() < 3 * 3600e3);
+  await anotar(l.id, { id: m.wamid, em: m.sendTime || m.createTime || agora(), tipo: marcada && l.etapa === "followup" ? "followup" : "whatsapp", por: "marcus", texto });
+  if (marcada) return;
   if (!l.bot_pausado && ETAPAS_BOT.includes(l.etapa)) {
     await atualizar(l.id, { bot_pausado: true, wa_pendente: false, rascunho: null, proximo: "Você assumiu a conversa no WhatsApp" });
     await anotar(l.id, { tipo: "nota", por: "claude", texto: "Assistente pausado: você escreveu pelo app" });
